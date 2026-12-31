@@ -40,7 +40,6 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
-        sitAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -99,20 +98,7 @@ public final class OrbitalDogCannonController {
                 armorAttempted.add(wolfId);
             }
 
-            // One fast seating click per wolf. No shared cooldown and no return:
-            // every eligible wolf in range is handled during this tick.
-            // isSitting() and isInSittingPose() are distinct vanilla states.
-            // Check both: the pose flag is the tracked state used for rendering,
-            // while the sitting flag can lag during client/server synchronization.
-            if (wolf.isSitting() || wolf.isInSittingPose()) {
-                sitAttempted.add(wolfId);
-            } else if (!sitAttempted.contains(wolfId)) {
-                Hand emptyHand = findEmptyHand(client);
-                if (emptyHand != null) {
-                    rightClickWolf(client, wolf, emptyHand);
-                    sitAttempted.add(wolfId);
-                }
-            }
+
         }
 
         // Prune stale entries so the retry cache stays small during long sessions.
@@ -123,8 +109,8 @@ public final class OrbitalDogCannonController {
 
     /**
      * Sends the same direct entity-interaction action used by a normal player
-     * right-click. No synthetic look packet, forced hit position, or direct
-     * modification of the wolf's sitting state is used.
+     * right-click. This helper is used only for taming and equipping armor;
+     * the aura never right-clicks a tamed wolf with an empty hand.
      */
     private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
         client.interactionManager.interactEntity(client.player, wolf, hand);
@@ -138,19 +124,6 @@ public final class OrbitalDogCannonController {
             }
         }
         return false;
-    }
-
-    private Hand findEmptyHand(MinecraftClient client) {
-        // Prefer the normal main-hand empty slot, exactly like selecting a
-        // bone or wolf armor before the same interactEntity call.
-        for (int slot = 0; slot < 9; slot++) {
-            if (client.player.getInventory().getStack(slot).isEmpty()) {
-                client.player.getInventory().setSelectedSlot(slot);
-                return Hand.MAIN_HAND;
-            }
-        }
-        // Fall back to the offhand only when the hotbar has no empty slot.
-        return client.player.getOffHandStack().isEmpty() ? Hand.OFF_HAND : null;
     }
 
     private int randomBetween(int min, int max) {
