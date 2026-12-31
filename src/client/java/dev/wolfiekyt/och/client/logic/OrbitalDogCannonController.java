@@ -3,9 +3,14 @@ package dev.wolfiekyt.och.client.logic;
 import dev.wolfiekyt.och.client.config.OCHConfig;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.passive.WolfEntity;
+import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -13,7 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
- * Dog Aura: gently processes nearby wolves using ordinary player interactions.
+ * Dog Aura: processes nearby wolves through normal client-side entity interactions.
  * It never spawns entities; it only works with wolves already around the player.
  */
 public final class OrbitalDogCannonController {
@@ -51,9 +56,15 @@ public final class OrbitalDogCannonController {
 
         double radius = Math.max(2, Math.min(12, OCHConfig.auraRadius));
         var player = client.player;
+
+        // The configured aura radius is a scan radius, not interaction reach.
+        // Vanilla servers reject entity interactions that are beyond actual reach.
+        double reach = client.interactionManager.getReachDistance();
+        double effectiveRadius = Math.min(radius, reach);
         var nearbyWolves = client.world.getEntitiesByClass(WolfEntity.class,
-                player.getBoundingBox().expand(radius),
-                wolf -> wolf.isAlive() && wolf.squaredDistanceTo(player) <= radius * radius);
+                player.getBoundingBox().expand(effectiveRadius),
+                wolf -> wolf.isAlive()
+                        && wolf.squaredDistanceTo(player) <= effectiveRadius * effectiveRadius);
 
         for (WolfEntity wolf : nearbyWolves) {
             if (!wolf.isTamed()) {
@@ -61,10 +72,9 @@ public final class OrbitalDogCannonController {
                 Integer last = lastTameAttempt.get(wolf.getUuid());
                 if (last != null && tick - last < TAME_RETRY_MIN_TICKS) continue;
 
-                client.interactionManager.interactEntity(player, wolf, Hand.MAIN_HAND);
-                player.swingHand(Hand.MAIN_HAND);
+                rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 lastTameAttempt.put(wolf.getUuid(), tick);
-                nextActionTick = tick + randomBetween(GLOBAL_ACTION_MIN_TICKS, GLOBAL_ACTION_MAX_TICKS);
+                scheduleNextAction();
                 return;
             }
 
@@ -72,18 +82,16 @@ public final class OrbitalDogCannonController {
             if (!wolf.isOwner(player)) continue;
 
             if (!wolf.isWearingBodyArmor() && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                client.interactionManager.interactEntity(player, wolf, Hand.MAIN_HAND);
-                player.swingHand(Hand.MAIN_HAND);
-                nextActionTick = tick + randomBetween(GLOBAL_ACTION_MIN_TICKS, GLOBAL_ACTION_MAX_TICKS);
+                rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                scheduleNextAction();
                 return;
             }
 
             if (!wolf.isSitting()) {
                 Hand emptyHand = findEmptyHand(client);
                 if (emptyHand == null) continue;
-                client.interactionManager.interactEntity(player, wolf, emptyHand);
-                player.swingHand(emptyHand);
-                nextActionTick = tick + randomBetween(GLOBAL_ACTION_MIN_TICKS, GLOBAL_ACTION_MAX_TICKS);
+                rightClickWolf(client, wolf, emptyHand);
+                scheduleNextAction();
                 return;
             }
         }
@@ -92,7 +100,45 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
     }
 
-    private boolean selectHotbarItem(MinecraftClient client, net.minecraft.item.Item item) {
+    /**
+     * Performs a real entity right-click using the same interaction-manager path
+     * as vanilla, with a precise hit position. The server first receives the
+     * temporary look direction toward the wolf, so the interaction is player-like.
+     * The local camera rotation is restored immediately to avoid snapping the view.
+     */
+    private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
+        var player = client.player;
+        float oldYaw = player.getYaw();
+        float oldPitch = player.getPitch();
+
+        Vec3d hitPos = wolf.getBoundingBox().getCenter();
+        Vec3d eyePos = player.getEyePos();
+        Vec3d direction = hitPos.subtract(eyePos);
+
+        float targetYaw = (float) (MathHelper.atan2(direction.z, direction.x)
+                * (180.0 / Math.PI)) - 90.0F;
+        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        float targetPitch = (float) (-(MathHelper.atan2(direction.y, horizontalLength)
+                * (180.0 / Math.PI)));
+
+        player.setYaw(targetYaw);
+        player.setPitch(targetPitch);
+        player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
+
+        client.interactionManager.interactEntityAtLocation(
+                player, wolf, new EntityHitResult(wolf, hitPos), hand);
+        player.swingHand(hand);
+
+        player.setYaw(oldYaw);
+        player.setPitch(oldPitch);
+    }
+
+    private void scheduleNextAction() {
+        nextActionTick = tick + randomBetween(GLOBAL_ACTION_MIN_TICKS, GLOBAL_ACTION_MAX_TICKS);
+    }
+
+    private boolean selectHotbarItem(MinecraftClient client, Item item) {
         for (int slot = 0; slot < 9; slot++) {
             if (client.player.getInventory().getStack(slot).isOf(item)) {
                 client.player.getInventory().setSelectedSlot(slot);
