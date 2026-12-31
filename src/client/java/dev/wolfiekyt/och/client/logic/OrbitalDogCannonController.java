@@ -33,6 +33,7 @@ public final class OrbitalDogCannonController {
     // endless sit/stand toggle. Other wolves continue to be processed.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
+    private final Map<UUID, Integer> lastSitInteraction = new HashMap<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -45,6 +46,7 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
+        lastSitInteraction.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -90,14 +92,23 @@ public final class OrbitalDogCannonController {
 
             UUID wolfId = wolf.getUuid();
 
-            // Enforce sitting on EVERY aura tick. Armor interaction can make a wolf
-            // stand up, so never rely on a one-time "sit attempted" flag.
-            if (!wolf.isSitting()) {
-                Hand emptyHand = findEmptyHand(client);
-                if (emptyHand != null) {
-                    rightClickWolf(client, wolf, emptyHand);
+            // Check sitting every tick, but rate-limit toggle clicks per wolf.
+            // A right-click toggles sitting; repeated clicks before server sync cause
+            // the same wolf to alternate between sitting and standing.
+            if (wolf.isSitting()) {
+                lastSitInteraction.remove(wolfId);
+            } else {
+                Integer lastSit = lastSitInteraction.get(wolfId);
+                if (lastSit == null || tick - lastSit >= 20) {
+                    Hand emptyHand = findEmptyHand(client);
+                    if (emptyHand != null) {
+                        rightClickWolf(client, wolf, emptyHand);
+                        lastSitInteraction.put(wolfId, tick);
+                        scheduleNextAction();
+                        return;
+                    }
                 }
-                // Never equip armor while the wolf is standing.
+                // Do not equip armor until the server confirms the wolf is sitting.
                 continue;
             }
 
@@ -110,6 +121,9 @@ public final class OrbitalDogCannonController {
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 armorAttempted.add(wolfId);
+                // Armor interaction may stand the wolf up; wait for its server update
+                // before sending the corrective sit toggle.
+                lastSitInteraction.put(wolfId, tick);
                 scheduleNextAction();
                 return;
             }
@@ -119,6 +133,8 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
         armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
+        lastSitInteraction.entrySet().removeIf(entry -> client.world.getEntitiesByClass(WolfEntity.class,
+                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(entry.getKey())).isEmpty());
     }
 
     /**
