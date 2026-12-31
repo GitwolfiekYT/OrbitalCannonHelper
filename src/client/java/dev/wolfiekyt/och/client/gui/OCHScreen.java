@@ -49,7 +49,7 @@ public final class OCHScreen extends Screen {
     }
 
     @Override
-    protected void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+    public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
         // Screen.render() invokes this exactly once before rendering child widgets.
         // Do not call renderBackground() from render() as well: that applies the
         // world blur twice and can crash on some Minecraft 1.21.x render paths.
