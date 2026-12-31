@@ -11,7 +11,7 @@ import java.nio.file.Path;
 public final class OCHConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("och.json");
-    public static int dogCount = 40;
+    public static int auraRadius = 6;
     public static int activationKey = 71;
 
     private OCHConfig() {}
@@ -21,7 +21,8 @@ public final class OCHConfig {
             if (Files.exists(FILE)) {
                 Data data = GSON.fromJson(Files.readString(FILE), Data.class);
                 if (data != null) {
-                    dogCount = Math.max(1, Math.min(100, data.dogCount));
+                    auraRadius = data.auraRadius >= 2 && data.auraRadius <= 12
+                            ? data.auraRadius : 6;
                     activationKey = data.activationKey > 0 ? data.activationKey : 71;
                 }
             } else save();
@@ -33,11 +34,11 @@ public final class OCHConfig {
     public static void save() {
         try {
             Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, GSON.toJson(new Data(dogCount, activationKey)));
+            Files.writeString(FILE, GSON.toJson(new Data(auraRadius, activationKey)));
         } catch (Exception exception) {
             OCH.LOGGER.error("Could not save OCH config.", exception);
         }
     }
 
-    private record Data(int dogCount, int activationKey) {}
+    private record Data(int auraRadius, int activationKey) {}
 }
