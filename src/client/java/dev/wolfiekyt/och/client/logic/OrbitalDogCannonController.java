@@ -24,8 +24,6 @@ import java.util.concurrent.ThreadLocalRandom;
  * It never spawns entities; it only works with wolves already around the player.
  */
 public final class OrbitalDogCannonController {
-    private static final int GLOBAL_ACTION_MIN_TICKS = 6;
-    private static final int GLOBAL_ACTION_MAX_TICKS = 9;
     // Retry bone interactions every client tick until the server tames the wolf.
     private static final int TAME_RETRY_MIN_TICKS = 1;
     // Each preparation action is sent at most once per wolf per aura session.
@@ -37,7 +35,6 @@ public final class OrbitalDogCannonController {
     private final Set<UUID> sitAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
-    private int nextActionTick;
 
     public boolean isEnabled() {
         return enabled;
@@ -48,7 +45,6 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.clear();
         armorAttempted.clear();
         sitAttempted.clear();
-        nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -84,7 +80,6 @@ public final class OrbitalDogCannonController {
 
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 lastTameAttempt.put(wolf.getUuid(), tick);
-                nextActionTick = tick + TAME_RETRY_MIN_TICKS;
                 return;
             }
 
@@ -93,37 +88,30 @@ public final class OrbitalDogCannonController {
 
             UUID wolfId = wolf.getUuid();
 
-            // Equip armor BEFORE the final sit enforcement. In vanilla, interacting
-            // with a sitting wolf to equip body armor can make it stand up.
-            // If we sit first, armor interaction undoes that work.
+            // Finish armor interaction first. Never send the sit click in the
+            // same tick as armor: the server may still apply the armor and stand
+            // the wolf up. Continue immediately with other wolves instead of
+            // imposing a global delay on the whole aura.
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
-                    && tick >= nextActionTick
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 armorAttempted.add(wolfId);
-                // Wait for the server-side armor interaction to settle. Sitting
-                // enforcement below will run only after this action has completed.
-                nextActionTick = tick + 10;
-                return;
+                continue;
             }
 
             if (wolf.isWearingBodyArmor()) {
                 armorAttempted.add(wolfId);
             }
 
-            // A wolf that is already sitting is finished. Otherwise send exactly
-            // ONE sit interaction for this wolf during this aura session.
-            // Do not clear the flag when its state changes: another right-click
-            // would toggle it back to standing and recreate the original bug.
+            // One fast seating click per wolf. No shared cooldown and no return:
+            // every eligible wolf in range is handled during this tick.
             if (wolf.isSitting()) {
                 sitAttempted.add(wolfId);
-            } else if (!sitAttempted.contains(wolfId) && tick >= nextActionTick) {
+            } else if (!sitAttempted.contains(wolfId)) {
                 Hand emptyHand = findEmptyHand(client);
                 if (emptyHand != null) {
                     rightClickWolf(client, wolf, emptyHand);
                     sitAttempted.add(wolfId);
-                    nextActionTick = tick + 10;
-                    return;
                 }
             }
         }
@@ -165,10 +153,6 @@ public final class OrbitalDogCannonController {
 
         player.setYaw(oldYaw);
         player.setPitch(oldPitch);
-    }
-
-    private void scheduleNextAction() {
-        nextActionTick = tick + randomBetween(GLOBAL_ACTION_MIN_TICKS, GLOBAL_ACTION_MAX_TICKS);
     }
 
     private boolean selectHotbarItem(MinecraftClient client, Item item) {
