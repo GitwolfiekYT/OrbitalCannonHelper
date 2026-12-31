@@ -33,7 +33,8 @@ public final class OrbitalDogCannonController {
     // endless sit/stand toggle. Other wolves continue to be processed.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
-    private final Map<UUID, Integer> lastSitInteraction = new HashMap<>();
+    // One seating interaction per wolf per aura session. Never toggle it again.
+    private final Set<UUID> sitAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -46,7 +47,7 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
-        lastSitInteraction.clear();
+        sitAttempted.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -110,21 +111,19 @@ public final class OrbitalDogCannonController {
                 armorAttempted.add(wolfId);
             }
 
-            // Final invariant: after the armor attempt, only send a sit toggle
-            // when the latest synchronized entity state says the wolf is standing.
-            // Never click a wolf that is already sitting.
+            // A wolf that is already sitting is finished. Otherwise send exactly
+            // ONE sit interaction for this wolf during this aura session.
+            // Do not clear the flag when its state changes: another right-click
+            // would toggle it back to standing and recreate the original bug.
             if (wolf.isSitting()) {
-                lastSitInteraction.remove(wolfId);
-            } else {
-                Integer lastSit = lastSitInteraction.get(wolfId);
-                if (lastSit == null || tick - lastSit >= 20) {
-                    Hand emptyHand = findEmptyHand(client);
-                    if (emptyHand != null) {
-                        rightClickWolf(client, wolf, emptyHand);
-                        lastSitInteraction.put(wolfId, tick);
-                        scheduleNextAction();
-                        return;
-                    }
+                sitAttempted.add(wolfId);
+            } else if (!sitAttempted.contains(wolfId) && tick >= nextActionTick) {
+                Hand emptyHand = findEmptyHand(client);
+                if (emptyHand != null) {
+                    rightClickWolf(client, wolf, emptyHand);
+                    sitAttempted.add(wolfId);
+                    nextActionTick = tick + 10;
+                    return;
                 }
             }
         }
@@ -133,8 +132,6 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
         armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
-        lastSitInteraction.entrySet().removeIf(entry -> client.world.getEntitiesByClass(WolfEntity.class,
-                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(entry.getKey())).isEmpty());
     }
 
     /**
