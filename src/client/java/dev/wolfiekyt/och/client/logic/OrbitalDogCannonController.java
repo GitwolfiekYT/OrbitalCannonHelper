@@ -25,6 +25,8 @@ public final class OrbitalDogCannonController {
     private int tick;
     private int cursor;
     private int retries;
+    private int spawnRoundTarget;
+    private int spawnSent;
 
     public void start(MinecraftClient client, int count) {
         if (stage != Stage.IDLE) {
@@ -43,9 +45,8 @@ public final class OrbitalDogCannonController {
         client.world.getEntitiesByClass(WolfEntity.class, client.player.getBoundingBox().expand(128), wolf -> true)
                 .forEach(wolf -> before.add(wolf.getUuid()));
         stage = Stage.SPAWNING;
-        tick = 0;
-        cursor = 0;
-        retries = 0;
+        tick = cursor = retries = spawnSent = 0;
+        spawnRoundTarget = requested;
         feedback(client, "§bOCH §7Preparing " + requested + " wolves...");
     }
 
@@ -65,13 +66,16 @@ public final class OrbitalDogCannonController {
                     cursor = 0;
                     return;
                 }
-                if (tick % 3 == 0) {
+                // Send the whole current batch as quickly as the client tick loop allows.
+                if (spawnSent < spawnRoundTarget) {
                     if (!selectItem(client, Items.WOLF_SPAWN_EGG)) {
                         fail(client, "Wolf spawn eggs not found in inventory.");
                         return;
                     }
                     client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, target);
                     client.player.swingHand(Hand.MAIN_HAND);
+                    spawnSent++;
+                } else {
                     stage = Stage.WAITING_FOR_SPAWNS;
                     tick = 0;
                 }
@@ -81,9 +85,13 @@ public final class OrbitalDogCannonController {
                     stage = Stage.TAMING;
                     cursor = 0;
                 } else if (tick >= 8) {
-                    if (retries++ >= requested * 3) {
+                    if (retries++ >= 3) {
                         fail(client, "Could not spawn the requested amount. Spawned " + wolves.size() + "/" + requested + ".");
-                    } else stage = Stage.SPAWNING;
+                    } else {
+                        spawnRoundTarget = requested - wolves.size();
+                        spawnSent = 0;
+                        stage = Stage.SPAWNING;
+                    }
                 }
             }
             case TAMING -> {
@@ -142,13 +150,15 @@ public final class OrbitalDogCannonController {
                 }
                 if (wolf.isSitting()) cursor++;
                 else if (tick % 2 == 0) {
-                    selectEmptyHand(client);
+                    if (!selectEmptyHand(client)) {
+                        fail(client, "An empty hotbar slot is required to make wolves sit.");
+                        return;
+                    }
                     client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
                     client.player.swingHand(Hand.MAIN_HAND);
                 }
             }
             case VERIFYING -> {
-                refreshWolves(client);
                 long ready = wolves.stream().filter(w -> w.isAlive() && w.isTamed() && w.isOwner(client.player)
                         && w.isWearingBodyArmor() && w.isSitting()).count();
                 if (wolves.size() == requested && ready == requested) {
@@ -188,14 +198,15 @@ public final class OrbitalDogCannonController {
         return false;
     }
 
-    private void selectEmptyHand(MinecraftClient client) {
+    private boolean selectEmptyHand(MinecraftClient client) {
         var inventory = client.player.getInventory();
         for (int slot = 0; slot < 9; slot++) {
             if (inventory.getStack(slot).isEmpty()) {
                 inventory.setSelectedSlot(slot);
-                return;
+                return true;
             }
         }
+        return false;
     }
 
     private void feedback(MinecraftClient client, String message) {
@@ -212,8 +223,6 @@ public final class OrbitalDogCannonController {
         target = null;
         before.clear();
         wolves.clear();
-        cursor = 0;
-        tick = 0;
-        retries = 0;
+        cursor = tick = retries = spawnSent = spawnRoundTarget = 0;
     }
 }
