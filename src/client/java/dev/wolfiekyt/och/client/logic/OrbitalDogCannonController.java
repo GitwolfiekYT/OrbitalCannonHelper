@@ -8,7 +8,6 @@ import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
-import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -104,19 +103,20 @@ public final class OrbitalDogCannonController {
     }
 
     /**
-     * Performs a real entity right-click using the same interaction-manager path
-     * as vanilla, with a precise hit position. The server first receives the
-     * temporary look direction toward the wolf, so the interaction is player-like.
-     * The local camera rotation is restored immediately to avoid snapping the view.
+     * Interacts with the exact wolf entity, rather than a point on its hitbox.
+     * This avoids hit-position ambiguity when several wolves overlap and does not
+     * depend on a client raycast or line of sight. The server still validates reach.
+     * The temporary look packet keeps the interaction player-like; local camera
+     * rotation is restored immediately to avoid snapping the view.
      */
     private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
         var player = client.player;
         float oldYaw = player.getYaw();
         float oldPitch = player.getPitch();
 
-        Vec3d hitPos = wolf.getBoundingBox().getCenter();
+        Vec3d targetPos = wolf.getBoundingBox().getCenter();
         Vec3d eyePos = player.getEyePos();
-        Vec3d direction = hitPos.subtract(eyePos);
+        Vec3d direction = targetPos.subtract(eyePos);
 
         float targetYaw = (float) (MathHelper.atan2(direction.z, direction.x)
                 * (180.0 / Math.PI)) - 90.0F;
@@ -129,8 +129,9 @@ public final class OrbitalDogCannonController {
         player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
                 targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
 
-        client.interactionManager.interactEntityAtLocation(
-                player, wolf, new EntityHitResult(wolf, hitPos), hand);
+        // This packet addresses the wolf by entity ID. Unlike interact-at, it
+        // does not need a unique point on a possibly-overlapping hitbox.
+        client.interactionManager.interactEntity(player, wolf, hand);
         player.swingHand(hand);
 
         player.setYaw(oldYaw);
