@@ -21,7 +21,6 @@ public final class OrbitalDogCannonController {
     private static final int GLOBAL_ACTION_MAX_TICKS = 9;
     private static final int TAME_RETRY_MIN_TICKS = 24;
     private static final int TAME_RETRY_MAX_TICKS = 32;
-    private static final int ENTITY_COOLDOWN_TICKS = 12;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private boolean enabled;
