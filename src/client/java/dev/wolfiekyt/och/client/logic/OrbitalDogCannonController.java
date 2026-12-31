@@ -202,7 +202,8 @@ public final class OrbitalDogCannonController {
     private void refreshWolves(MinecraftClient client) {
         List<WolfEntity> found = client.world.getEntitiesByClass(WolfEntity.class,
                 client.player.getBoundingBox().expand(ENTITY_SEARCH_RADIUS),
-                wolf -> !before.contains(wolf.getUuid()));
+                wolf -> !before.contains(wolf.getUuid())
+                        && wolf.squaredDistanceTo(target.getPos()) <= 64.0);
         for (WolfEntity wolf : found) {
             if (wolves.stream().noneMatch(existing -> existing.getUuid().equals(wolf.getUuid()))) {
                 wolves.add(wolf);
