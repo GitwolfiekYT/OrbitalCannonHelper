@@ -5,12 +5,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -123,36 +119,12 @@ public final class OrbitalDogCannonController {
     }
 
     /**
-     * Performs a real entity right-click using the vanilla interaction-manager path
-     * and a precise hit position. The server first receives the temporary look
-     * direction toward the wolf. The local camera rotation is restored immediately.
+     * Sends the same direct entity-interaction action used by a normal player
+     * right-click. No synthetic look packet, forced hit position, or direct
+     * modification of the wolf's sitting state is used.
      */
     private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
-        var player = client.player;
-        float oldYaw = player.getYaw();
-        float oldPitch = player.getPitch();
-
-        Vec3d hitPos = wolf.getBoundingBox().getCenter();
-        Vec3d eyePos = player.getEyePos();
-        Vec3d direction = hitPos.subtract(eyePos);
-
-        float targetYaw = (float) (MathHelper.atan2(direction.z, direction.x)
-                * (180.0 / Math.PI)) - 90.0F;
-        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
-        float targetPitch = (float) (-(MathHelper.atan2(direction.y, horizontalLength)
-                * (180.0 / Math.PI)));
-
-        player.setYaw(targetYaw);
-        player.setPitch(targetPitch);
-        player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
-
-        client.interactionManager.interactEntityAtLocation(
-                player, wolf, new EntityHitResult(wolf, hitPos), hand);
-        player.swingHand(hand);
-
-        player.setYaw(oldYaw);
-        player.setPitch(oldPitch);
+        client.interactionManager.interactEntity(client.player, wolf, hand);
     }
 
     private boolean selectHotbarItem(MinecraftClient client, Item item) {
