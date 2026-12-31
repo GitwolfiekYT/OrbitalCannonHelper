@@ -33,7 +33,7 @@ public final class OrbitalDogCannonController {
     // endless sit/stand toggle. Other wolves continue to be processed.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
-    private final Set<UUID> sitAttempted = new HashSet<>();
+    private final Map<UUID, Integer> lastSitAttempt = new HashMap<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -46,7 +46,7 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
-        sitAttempted.clear();
+        lastSitAttempt.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -94,29 +94,34 @@ public final class OrbitalDogCannonController {
 
             UUID wolfId = wolf.getUuid();
 
+            // Sitting is the first required action after taming. Do not equip armor
+            // first: armor interactions can consume the click while the wolf remains standing.
+            if (wolf.isSitting()) {
+                // Server confirmed the desired state; no more sit interactions are needed.
+                lastSitAttempt.remove(wolfId);
+            } else {
+                Integer lastSit = lastSitAttempt.get(wolfId);
+                // Let the server apply the previous interaction before retrying.
+                // Retrying too quickly could toggle a successfully seated wolf upright.
+                if (lastSit == null || tick - lastSit >= 20) {
+                    Hand emptyHand = findEmptyHand(client);
+                    if (emptyHand != null) {
+                        rightClickWolf(client, wolf, emptyHand);
+                        lastSitAttempt.put(wolfId, tick);
+                        scheduleNextAction();
+                        return;
+                    }
+                }
+                // Do not equip armor until sitting is confirmed by the server.
+                continue;
+            }
+
             if (wolf.isWearingBodyArmor()) {
-                // Keep latched for this aura session; delayed entity updates
-                // must not cause another armor interaction.
                 armorAttempted.add(wolfId);
             } else if (!armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 armorAttempted.add(wolfId);
-                scheduleNextAction();
-                return;
-            }
-
-            // Whether armor was just attempted or is still syncing must not block
-            // the sitting step. Use a separate per-wolf guard for the sit action.
-            if (wolf.isSitting()) {
-                // Keep latched even if a stale server update briefly reports standing.
-                // Otherwise a second right-click would actively stand the wolf up.
-                sitAttempted.add(wolfId);
-            } else if (!sitAttempted.contains(wolfId)) {
-                Hand emptyHand = findEmptyHand(client);
-                if (emptyHand == null) continue;
-                rightClickWolf(client, wolf, emptyHand);
-                sitAttempted.add(wolfId);
                 scheduleNextAction();
                 return;
             }
@@ -126,8 +131,8 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
         armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
-        sitAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
-                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
+        lastSitAttempt.entrySet().removeIf(entry -> client.world.getEntitiesByClass(WolfEntity.class,
+                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(entry.getKey())).isEmpty());
     }
 
     /**
