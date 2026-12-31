@@ -10,35 +10,40 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class OrbitalDogCannonController {
     private enum Stage { IDLE, SPAWNING, WAITING_FOR_SPAWNS, TAMING, ARMORING, SITTING, VERIFYING }
 
     private static final int ENTITY_SEARCH_RADIUS = 128;
-    private static final int SPAWN_CONFIRM_TICKS = 20;
-    private static final int ACTION_RETRY_TICKS = 6;
+    private static final int SPAWN_CONFIRM_TICKS = 30;
     private static final int MAX_SPAWN_ROUNDS = 4;
-    private static final int MAX_STAGE_TICKS = 20 * 30;
+    private static final int MAX_STAGE_TICKS = 20 * 180;
+    private static final int MAX_TAME_ATTEMPTS = 8;
+    private static final int MAX_ARMOR_ATTEMPTS = 3;
+    private static final int MAX_SIT_ATTEMPTS = 3;
 
     private Stage stage = Stage.IDLE;
     private final Set<UUID> before = new HashSet<>();
     private final List<WolfEntity> wolves = new ArrayList<>();
-    private final Map<UUID, Integer> lastActionTick = new HashMap<>();
     private BlockHitResult target;
     private int requested;
     private int tick;
     private int spawnRounds;
     private int spawnSent;
+    private int spawnBatchTarget;
     private int previousSelectedSlot;
     private int temporaryInventorySlot = -1;
     private int temporaryHotbarSlot = -1;
     private int stageStartedAt;
+    private int nextActionTick;
+    private int actionIndex;
+    private int actionAttempts;
+    private boolean waitingForResponse;
 
     public void start(MinecraftClient client, int count) {
         if (stage != Stage.IDLE) {
@@ -56,14 +61,15 @@ public final class OrbitalDogCannonController {
         previousSelectedSlot = client.player.getInventory().getSelectedSlot();
         before.clear();
         wolves.clear();
-        lastActionTick.clear();
         client.world.getEntitiesByClass(WolfEntity.class,
                 client.player.getBoundingBox().expand(ENTITY_SEARCH_RADIUS), wolf -> true)
                 .forEach(wolf -> before.add(wolf.getUuid()));
 
         tick = spawnSent = 0;
         spawnRounds = 1;
+        spawnBatchTarget = requested;
         stageStartedAt = 0;
+        nextActionTick = 0;
         stage = Stage.SPAWNING;
         feedback(client, "§bOCH §7Preparing " + requested + " wolves...");
     }
@@ -88,8 +94,9 @@ public final class OrbitalDogCannonController {
                     enter(Stage.TAMING);
                     return;
                 }
-                int remaining = requested - wolves.size();
-                if (spawnSent < remaining) {
+                if (tick < nextActionTick) return;
+
+                if (spawnSent < spawnBatchTarget) {
                     if (!selectItem(client, Items.WOLF_SPAWN_EGG)) {
                         fail(client, "Wolf spawn eggs not found in inventory.");
                         return;
@@ -97,6 +104,8 @@ public final class OrbitalDogCannonController {
                     client.interactionManager.interactBlock(client.player, Hand.MAIN_HAND, target);
                     client.player.swingHand(Hand.MAIN_HAND);
                     spawnSent++;
+                    // A normal-paced use interval instead of sending a packet every tick.
+                    nextActionTick = tick + randomBetween(6, 10);
                 } else {
                     enter(Stage.WAITING_FOR_SPAWNS);
                 }
@@ -111,82 +120,14 @@ public final class OrbitalDogCannonController {
                     } else {
                         spawnRounds++;
                         spawnSent = 0;
+                        spawnBatchTarget = requested - wolves.size();
                         enter(Stage.SPAWNING);
                     }
                 }
             }
-            case TAMING -> {
-                boolean allTamed = true;
-                boolean hasForeignOwner = false;
-                for (WolfEntity wolf : wolves) {
-                    if (!wolf.isAlive()) {
-                        fail(client, "A spawned wolf died before preparation completed.");
-                        return;
-                    }
-                    if (wolf.isTamed()) {
-                        if (!wolf.isOwner(client.player)) hasForeignOwner = true;
-                    } else {
-                        allTamed = false;
-                    }
-                }
-                if (hasForeignOwner) {
-                    fail(client, "A spawned wolf is owned by another player; stopping safely.");
-                    return;
-                }
-                if (wolves.size() == requested && allTamed) {
-                    enter(Stage.ARMORING);
-                    return;
-                }
-                if (!selectItem(client, Items.BONE)) {
-                    fail(client, "Bones not found in inventory.");
-                    return;
-                }
-                for (WolfEntity wolf : wolves) {
-                    if (!wolf.isTamed() && actionDue(wolf)) interact(client, wolf);
-                }
-            }
-            case ARMORING -> {
-                boolean allArmored = true;
-                for (WolfEntity wolf : wolves) {
-                    if (!wolf.isAlive() || !wolf.isTamed() || !wolf.isOwner(client.player)) {
-                        fail(client, "Taming verification failed.");
-                        return;
-                    }
-                    if (!wolf.isWearingBodyArmor()) allArmored = false;
-                }
-                if (allArmored) {
-                    enter(Stage.SITTING);
-                    return;
-                }
-                if (!selectItem(client, Items.WOLF_ARMOR)) {
-                    fail(client, "Wolf armor not found in inventory.");
-                    return;
-                }
-                for (WolfEntity wolf : wolves) {
-                    if (!wolf.isWearingBodyArmor() && actionDue(wolf)) interact(client, wolf);
-                }
-            }
-            case SITTING -> {
-                boolean allSitting = true;
-                for (WolfEntity wolf : wolves) {
-                    if (!wolf.isAlive() || !wolf.isTamed() || !wolf.isOwner(client.player)) {
-                        fail(client, "A wolf lost its owner state during preparation.");
-                        return;
-                    }
-                    if (!wolf.isSitting()) allSitting = false;
-                }
-                if (allSitting) {
-                    enter(Stage.VERIFYING);
-                    return;
-                }
-                if (!selectEmptyHand(client)) {
-                    fail(client, "An empty hotbar slot is required to make wolves sit.");
-                    return;
-                }
-                for (WolfEntity wolf : wolves) {
-                    if (!wolf.isSitting() && actionDue(wolf)) interact(client, wolf);
-                }
-            }
+            case TAMING -> tickTaming(client);
+            case ARMORING -> tickArmoring(client);
+            case SITTING -> tickSitting(client);
             case VERIFYING -> {
                 long ready = wolves.stream().filter(w -> w.isAlive() && w.isTamed()
                         && w.isOwner(client.player) && w.isWearingBodyArmor() && w.isSitting()).count();
@@ -201,6 +142,147 @@ public final class OrbitalDogCannonController {
         }
     }
 
+    private void tickTaming(MinecraftClient client) {
+        while (actionIndex < wolves.size()) {
+            WolfEntity wolf = wolves.get(actionIndex);
+            if (!wolf.isAlive()) {
+                fail(client, "A spawned wolf died before preparation completed.");
+                return;
+            }
+            if (wolf.isTamed()) {
+                if (!wolf.isOwner(client.player)) {
+                    fail(client, "A spawned wolf is owned by another player; stopping safely.");
+                    return;
+                }
+                actionIndex++;
+                actionAttempts = 0;
+                waitingForResponse = false;
+                nextActionTick = tick + randomBetween(2, 4);
+                return;
+            }
+            break;
+        }
+
+        if (actionIndex >= wolves.size()) {
+            enter(Stage.ARMORING);
+            return;
+        }
+        if (waitingForResponse) {
+            if (tick < nextActionTick) return;
+            waitingForResponse = false;
+            if (actionAttempts >= MAX_TAME_ATTEMPTS) {
+                fail(client, "Could not tame wolf " + (actionIndex + 1) + "/" + wolves.size()
+                        + " after " + MAX_TAME_ATTEMPTS + " bone attempts.");
+                return;
+            }
+            nextActionTick = tick + randomBetween(3, 6);
+            return;
+        }
+        if (tick < nextActionTick) return;
+        if (!selectItem(client, Items.BONE)) {
+            fail(client, "Bones not found in inventory.");
+            return;
+        }
+
+        WolfEntity wolf = wolves.get(actionIndex);
+        client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
+        client.player.swingHand(Hand.MAIN_HAND);
+        actionAttempts++;
+        waitingForResponse = true;
+        // Wait for the server's tame result before attempting this wolf again.
+        nextActionTick = tick + randomBetween(16, 22);
+    }
+
+    private void tickArmoring(MinecraftClient client) {
+        while (actionIndex < wolves.size()) {
+            WolfEntity wolf = wolves.get(actionIndex);
+            if (!wolf.isAlive() || !wolf.isTamed() || !wolf.isOwner(client.player)) {
+                fail(client, "Taming verification failed.");
+                return;
+            }
+            if (wolf.isWearingBodyArmor()) {
+                actionIndex++;
+                actionAttempts = 0;
+                waitingForResponse = false;
+                nextActionTick = tick + randomBetween(2, 4);
+                return;
+            }
+            break;
+        }
+
+        if (actionIndex >= wolves.size()) {
+            enter(Stage.SITTING);
+            return;
+        }
+        if (waitingForResponse) {
+            if (tick < nextActionTick) return;
+            waitingForResponse = false;
+            if (actionAttempts >= MAX_ARMOR_ATTEMPTS) {
+                fail(client, "Could not equip wolf armor on wolf " + (actionIndex + 1) + ".");
+                return;
+            }
+            nextActionTick = tick + randomBetween(3, 6);
+            return;
+        }
+        if (tick < nextActionTick) return;
+        if (!selectItem(client, Items.WOLF_ARMOR)) {
+            fail(client, "Wolf armor not found in inventory.");
+            return;
+        }
+
+        WolfEntity wolf = wolves.get(actionIndex);
+        client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
+        client.player.swingHand(Hand.MAIN_HAND);
+        actionAttempts++;
+        waitingForResponse = true;
+        nextActionTick = tick + randomBetween(10, 14);
+    }
+
+    private void tickSitting(MinecraftClient client) {
+        while (actionIndex < wolves.size()) {
+            WolfEntity wolf = wolves.get(actionIndex);
+            if (!wolf.isAlive() || !wolf.isTamed() || !wolf.isOwner(client.player)) {
+                fail(client, "A wolf lost its owner state during preparation.");
+                return;
+            }
+            if (wolf.isSitting()) {
+                actionIndex++;
+                actionAttempts = 0;
+                waitingForResponse = false;
+                nextActionTick = tick + randomBetween(2, 4);
+                return;
+            }
+            break;
+        }
+
+        if (actionIndex >= wolves.size()) {
+            enter(Stage.VERIFYING);
+            return;
+        }
+        if (waitingForResponse) {
+            if (tick < nextActionTick) return;
+            waitingForResponse = false;
+            if (actionAttempts >= MAX_SIT_ATTEMPTS) {
+                fail(client, "Could not make wolf " + (actionIndex + 1) + " sit.");
+                return;
+            }
+            nextActionTick = tick + randomBetween(3, 6);
+            return;
+        }
+        if (tick < nextActionTick) return;
+        if (!selectEmptyHand(client)) {
+            fail(client, "An empty hotbar slot is required to make wolves sit.");
+            return;
+        }
+
+        WolfEntity wolf = wolves.get(actionIndex);
+        client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
+        client.player.swingHand(Hand.MAIN_HAND);
+        actionAttempts++;
+        waitingForResponse = true;
+        nextActionTick = tick + randomBetween(8, 12);
+    }
+
     private void refreshWolves(MinecraftClient client) {
         List<WolfEntity> found = client.world.getEntitiesByClass(WolfEntity.class,
                 client.player.getBoundingBox().expand(ENTITY_SEARCH_RADIUS),
@@ -211,17 +293,6 @@ public final class OrbitalDogCannonController {
                 wolves.add(wolf);
             }
         }
-    }
-
-    private boolean actionDue(WolfEntity wolf) {
-        Integer last = lastActionTick.get(wolf.getUuid());
-        return last == null || tick - last >= ACTION_RETRY_TICKS;
-    }
-
-    private void interact(MinecraftClient client, WolfEntity wolf) {
-        client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
-        client.player.swingHand(Hand.MAIN_HAND);
-        lastActionTick.put(wolf.getUuid(), tick);
     }
 
     private boolean selectItem(MinecraftClient client, Item item) {
@@ -248,7 +319,6 @@ public final class OrbitalDogCannonController {
             }
             if (hotbarSlot < 0) hotbarSlot = previousSelectedSlot;
 
-            // PlayerScreenHandler: main inventory slots 9-35 map to handler slots 10-36.
             client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId,
                     slot + 1, hotbarSlot, SlotActionType.SWAP, client.player);
             temporaryInventorySlot = slot;
@@ -282,7 +352,14 @@ public final class OrbitalDogCannonController {
     private void enter(Stage next) {
         stage = next;
         stageStartedAt = tick;
-        lastActionTick.clear();
+        actionIndex = 0;
+        actionAttempts = 0;
+        waitingForResponse = false;
+        nextActionTick = tick + randomBetween(2, 4);
+    }
+
+    private int randomBetween(int minInclusive, int maxInclusive) {
+        return ThreadLocalRandom.current().nextInt(minInclusive, maxInclusive + 1);
     }
 
     private void feedback(MinecraftClient client, String message) {
@@ -303,8 +380,9 @@ public final class OrbitalDogCannonController {
         target = null;
         before.clear();
         wolves.clear();
-        lastActionTick.clear();
         temporaryInventorySlot = temporaryHotbarSlot = -1;
-        tick = spawnSent = spawnRounds = stageStartedAt = 0;
+        tick = spawnSent = spawnRounds = spawnBatchTarget = stageStartedAt = 0;
+        nextActionTick = actionIndex = actionAttempts = 0;
+        waitingForResponse = false;
     }
 }
