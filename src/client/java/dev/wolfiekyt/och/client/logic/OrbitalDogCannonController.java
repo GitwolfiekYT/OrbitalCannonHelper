@@ -200,7 +200,7 @@ public final class OrbitalDogCannonController {
 
     private boolean selectItem(MinecraftClient client, Item item) {
         var inventory = client.player.getInventory();
-        for (int slot = 0; slot < inventory.size(); slot++) {
+        for (int slot = 0; slot < 36; slot++) {
             if (inventory.getStack(slot).isOf(item)) {
                 if (slot < 9) inventory.setSelectedSlot(slot);
                 else {
