@@ -9,7 +9,9 @@ import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,7 +21,11 @@ import java.util.UUID;
  * not by a fixed delay or the client's frame rate.
  */
 public final class OrbitalDogCannonController {
-    private final Set<UUID> tamePending = new HashSet<>();
+    // Fallback timeout is essential: some servers/plugins do not send the
+    // vanilla tame-result status. Never wait forever for that optional signal.
+    private static final int TAME_RETRY_TICKS = 20;
+    private final Map<UUID, Integer> tamePending = new HashMap<>();
+    private int clientTick;
     private final Set<UUID> tameSucceeded = new HashSet<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
@@ -31,6 +37,12 @@ public final class OrbitalDogCannonController {
 
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
+        if (!enabled) {
+            tamePending.clear();
+            tameSucceeded.clear();
+            armorAttempted.clear();
+            scanOffset = 0;
+        }
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -58,6 +70,7 @@ public final class OrbitalDogCannonController {
         if (!enabled || client.player == null || client.world == null
                 || client.interactionManager == null || client.currentScreen != null) return;
 
+        clientTick++;
         double radius = Math.max(2, Math.min(12, OCHConfig.auraRadius));
         var player = client.player;
 
@@ -83,11 +96,13 @@ public final class OrbitalDogCannonController {
             UUID id = wolf.getUuid();
 
             if (!wolf.isTamed()) {
-                if (tameSucceeded.contains(id) || tamePending.contains(id)) continue;
+                if (tameSucceeded.contains(id)) continue;
+                Integer lastAttempt = tamePending.get(id);
+                if (lastAttempt != null && clientTick - lastAttempt < TAME_RETRY_TICKS) continue;
                 if (!selectHotbarItem(client, Items.BONE)) continue;
 
                 rightClickWolf(client, wolf);
-                tamePending.add(id);
+                tamePending.put(id, clientTick);
                 scanOffset = (index + 1) % size;
                 return;
             }
