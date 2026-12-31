@@ -31,10 +31,6 @@ public final class OrbitalDogCannonController {
 
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
-        tamePending.clear();
-        tameSucceeded.clear();
-        armorAttempted.clear();
-        scanOffset = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -73,13 +69,7 @@ public final class OrbitalDogCannonController {
                 wolf -> wolf.isAlive()
                         && wolf.squaredDistanceTo(player) <= effectiveRadius * effectiveRadius);
 
-        if (wolves.isEmpty()) {
-            tamePending.clear();
-            tameSucceeded.clear();
-            armorAttempted.clear();
-            scanOffset = 0;
-            return;
-        }
+        if (wolves.isEmpty()) return;
 
         // Send at most ONE entity interaction per client tick. This avoids
         // bursts on low-FPS machines while still allowing up to 20 actions/sec.
@@ -99,7 +89,6 @@ public final class OrbitalDogCannonController {
                 rightClickWolf(client, wolf);
                 tamePending.add(id);
                 scanOffset = (index + 1) % size;
-                pruneCaches(wolves);
                 return;
             }
 
@@ -121,21 +110,11 @@ public final class OrbitalDogCannonController {
                 // confirm it. Never risk a second click on stale client data.
                 armorAttempted.add(id);
                 scanOffset = (index + 1) % size;
-                pruneCaches(wolves);
                 return;
             }
         }
 
         scanOffset = (start + 1) % size;
-        pruneCaches(wolves);
-    }
-
-    private void pruneCaches(java.util.List<WolfEntity> wolves) {
-        Set<UUID> present = new HashSet<>();
-        for (WolfEntity wolf : wolves) present.add(wolf.getUuid());
-        tamePending.retainAll(present);
-        tameSucceeded.retainAll(present);
-        armorAttempted.retainAll(present);
     }
 
     private void rightClickWolf(MinecraftClient client, WolfEntity wolf) {
