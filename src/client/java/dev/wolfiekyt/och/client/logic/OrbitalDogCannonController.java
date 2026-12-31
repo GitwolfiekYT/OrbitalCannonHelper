@@ -36,6 +36,8 @@ public final class OrbitalDogCannonController {
     private int spawnRounds;
     private int spawnSent;
     private int previousSelectedSlot;
+    private int temporaryInventorySlot = -1;
+    private int temporaryHotbarSlot = -1;
     private int stageStartedAt;
 
     public void start(MinecraftClient client, int count) {
@@ -224,19 +226,45 @@ public final class OrbitalDogCannonController {
 
     private boolean selectItem(MinecraftClient client, Item item) {
         var inventory = client.player.getInventory();
-        for (int slot = 0; slot < 36; slot++) {
-            if (!inventory.getStack(slot).isOf(item)) continue;
-            if (slot < 9) {
+
+        for (int slot = 0; slot < 9; slot++) {
+            if (inventory.getStack(slot).isOf(item)) {
                 inventory.setSelectedSlot(slot);
-            } else {
-                // PlayerScreenHandler: main inventory slots 9-35 map to handler slots 10-36.
-                client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId,
-                        slot + 1, 8, SlotActionType.SWAP, client.player);
-                inventory.setSelectedSlot(8);
+                return true;
             }
+        }
+
+        if (temporaryInventorySlot >= 0) restoreTemporarySwap(client);
+
+        for (int slot = 9; slot < 36; slot++) {
+            if (!inventory.getStack(slot).isOf(item)) continue;
+
+            int hotbarSlot = -1;
+            for (int candidate = 0; candidate < 9; candidate++) {
+                if (inventory.getStack(candidate).isEmpty()) {
+                    hotbarSlot = candidate;
+                    break;
+                }
+            }
+            if (hotbarSlot < 0) hotbarSlot = previousSelectedSlot;
+
+            // PlayerScreenHandler: main inventory slots 9-35 map to handler slots 10-36.
+            client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId,
+                    slot + 1, hotbarSlot, SlotActionType.SWAP, client.player);
+            temporaryInventorySlot = slot;
+            temporaryHotbarSlot = hotbarSlot;
+            inventory.setSelectedSlot(hotbarSlot);
             return true;
         }
         return false;
+    }
+
+    private void restoreTemporarySwap(MinecraftClient client) {
+        if (temporaryInventorySlot < 0 || client.player == null || client.interactionManager == null) return;
+        client.interactionManager.clickSlot(client.player.playerScreenHandler.syncId,
+                temporaryInventorySlot + 1, temporaryHotbarSlot, SlotActionType.SWAP, client.player);
+        temporaryInventorySlot = -1;
+        temporaryHotbarSlot = -1;
     }
 
     private boolean selectEmptyHand(MinecraftClient client) {
@@ -267,6 +295,7 @@ public final class OrbitalDogCannonController {
 
     private void reset(MinecraftClient client) {
         if (client != null && client.player != null) {
+            restoreTemporarySwap(client);
             client.player.getInventory().setSelectedSlot(previousSelectedSlot);
         }
         stage = Stage.IDLE;
@@ -274,6 +303,7 @@ public final class OrbitalDogCannonController {
         before.clear();
         wolves.clear();
         lastActionTick.clear();
+        temporaryInventorySlot = temporaryHotbarSlot = -1;
         tick = spawnSent = spawnRounds = stageStartedAt = 0;
     }
 }
