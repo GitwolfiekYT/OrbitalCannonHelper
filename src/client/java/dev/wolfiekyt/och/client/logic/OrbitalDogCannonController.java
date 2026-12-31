@@ -59,7 +59,10 @@ public final class OrbitalDogCannonController {
 
         // The configured aura radius is a scan radius, not interaction reach.
         // Vanilla servers reject entity interactions that are beyond actual reach.
-        double reach = client.interactionManager.getReachDistance();
+        // Vanilla entity interaction reach: 3 blocks in Survival/Adventure,
+        // 5 blocks in Creative. Keep this local constant instead of calling a
+        // method that is not present on ClientPlayerInteractionManager in Yarn.
+        double reach = player.isCreative() ? 5.0 : 3.0;
         double effectiveRadius = Math.min(radius, reach);
         var nearbyWolves = client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(effectiveRadius),
