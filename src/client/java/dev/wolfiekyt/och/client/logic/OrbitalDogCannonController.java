@@ -20,8 +20,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * It never spawns entities; it only works with wolves already around the player.
  */
 public final class OrbitalDogCannonController {
-    // Retry bone interactions every client tick until the server tames the wolf.
-    private static final int TAME_RETRY_MIN_TICKS = 1;
+    // Give the server time to process the bone and replicate the tame state.
+    // Never spam interactions while the client still has a stale untamed snapshot.
+    private static final int TAME_RETRY_MIN_TICKS = 40;
     // Each preparation action is sent at most once per wolf per aura session.
     // This prevents stale client state from turning one right-click into an
     // endless sit/stand toggle. Other wolves continue to be processed.
@@ -70,23 +71,27 @@ public final class OrbitalDogCannonController {
         for (WolfEntity wolf : nearbyWolves) {
             if (!wolf.isTamed()) {
                 if (!selectHotbarItem(client, Items.BONE)) continue;
-                Integer last = lastTameAttempt.get(wolf.getUuid());
-                if (last != null && tick - last < TAME_RETRY_MIN_TICKS) continue;
-
-                rightClickWolf(client, wolf, Hand.MAIN_HAND);
-                lastTameAttempt.put(wolf.getUuid(), tick);
-                return;
+                UUID wildWolfId = wolf.getUuid();
+                Integer last = lastTameAttempt.get(wildWolfId);
+                if (last == null || tick - last >= TAME_RETRY_MIN_TICKS) {
+                    rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                    lastTameAttempt.put(wildWolfId, tick);
+                }
+                continue;
             }
+
+            // The server has now confirmed taming. Forget the pending tame
+            // attempt and never send another bone interaction to this wolf.
+            lastTameAttempt.remove(wolf.getUuid());
 
             // Never alter another player's tamed wolves.
             if (!wolf.isOwner(player)) continue;
 
             UUID wolfId = wolf.getUuid();
 
-            // Finish armor interaction first. Never send the sit click in the
-            // same tick as armor: the server may still apply the armor and stand
-            // the wolf up. Continue immediately with other wolves instead of
-            // imposing a global delay on the whole aura.
+            // Equip only after the tame state has arrived from the server.
+            // armorAttempted prevents a second right-click while the armor state
+            // is still travelling back to a low-FPS / high-latency client.
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
