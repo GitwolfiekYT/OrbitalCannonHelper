@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "och",
+  "version": "${version}",
+  "name": "Orbital Cannon Helper",
+  "description": "Client-side preparation assistant for Orbital Dog Cannon.",
+  "authors": ["wolfiekYT"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.wolfiekyt.och.client.OCHClient"],
+    "modmenu": ["dev.wolfiekyt.och.client.OCHModMenu"]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

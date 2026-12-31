@@ -1,28 +1,24 @@
 # Orbital Cannon Helper (OCH)
 
-Client-side Fabric mod for Minecraft Java 1.21.11.
+**Author:** wolfiekYT  
+**Minecraft:** Java Edition 1.21.11  
+**Mod loader:** Fabric  
+**Environment:** Client-side
 
-OCH automates the preparation and verification workflow for the AXIOM Orbital Dog Cannon.
+OCH is a client-side preparation assistant for Orbital Dog Cannon. Run `/och orbitaldogcannon` to open its control panel, choose a wolf count (1–100), and configure the activation key. Aim at the target block and press the key to begin.
 
-## Project status
+The controller uses ordinary client interactions and checks the client-visible entity state between stages. The server remains authoritative: spawn limits, interaction cooldowns, inventory requirements, ownership rules, and server latency can affect the actual completion time and result.
 
-Initial project setup. Development is in progress.
+## Build
 
-## Planned modules
+Requires Java 21 and Gradle. Run:
 
-- Spawn Controller
-- Entity Tracker
-- Taming Controller
-- Equipment Controller
-- Formation Controller
-- Final Verification
-- Recovery Mode
+```powershell
+gradle build
+```
 
-## Target environment
+The remapped mod jar is created in `build/libs`.
 
-- Minecraft: Java 1.21.11
-- Mod loader: Fabric
-- Java: 21
-- Build system: Gradle
+## Mod Menu
 
-OCH is a client-side helper. Server-side acceptance and game rules remain authoritative.
+OCH exposes a Mod Menu configuration screen when Mod Menu is installed. Mod Menu is an optional compile-time integration and is not bundled or required to run OCH.
