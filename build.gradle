@@ -11,7 +11,7 @@ base {
 }
 
 repositories {
-    maven { url = "https://api.modrinth.com/maven" }
+    maven { url = "https://maven.terraformersmc.com/" }
     mavenCentral()
 }
 
@@ -31,7 +31,7 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
     // Optional compile-time integration; never bundled or required at runtime.
-    modCompileOnly "maven.modrinth:mOgUt4GM:JWQVh32x"
+    modCompileOnly "com.terraformersmc:modmenu:${project.modmenu_version}"
 }
 
 processResources {
