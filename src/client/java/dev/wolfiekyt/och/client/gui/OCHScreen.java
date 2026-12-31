@@ -49,11 +49,14 @@ public final class OCHScreen extends Screen {
     }
 
     @Override
-    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        renderBackground(context, mouseX, mouseY, delta);
+    protected void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
+        // Screen.render() invokes this exactly once before rendering child widgets.
+        // Do not call renderBackground() from render() as well: that applies the
+        // world blur twice and can crash on some Minecraft 1.21.x render paths.
+        super.renderBackground(context, mouseX, mouseY, delta);
+
         int x = panelX;
         int y = panelY;
-
         context.fill(x, y, x + 340, y + 232, 0xF0181D2B);
         context.fill(x, y, x + 340, y + 3, 0xFF55D6BE);
         context.fill(x, y + 229, x + 340, y + 232, 0xFF55D6BE);
@@ -73,7 +76,11 @@ public final class OCHScreen extends Screen {
         context.drawText(textRenderer, "Клавиша запуска", x + 18, y + 130, 0xFF9BAABD, false);
         context.drawText(textRenderer, "Смотри на блок перед запуском.", x + 18, y + 207, 0xFF8797AA, false);
         context.drawText(textRenderer, "После настройки нажми кнопку сохранения.", x + 18, y + 218, 0xFF8797AA, false);
+    }
 
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        // The superclass renders the background once, then this screen's widgets.
         super.render(context, mouseX, mouseY, delta);
     }
 
