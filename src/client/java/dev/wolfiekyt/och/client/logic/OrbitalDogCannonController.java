@@ -102,12 +102,10 @@ public final class OrbitalDogCannonController {
                 armorAttempted.add(wolfId);
                 scheduleNextAction();
                 return;
-            } else if (armorAttempted.contains(wolfId) && !wolf.isWearingBodyArmor()) {
-                // Do not spam an armor interaction while waiting for server sync.
-                // Move on to the next wolf instead of repeatedly targeting this one.
-                continue;
             }
 
+            // Whether armor was just attempted or is still syncing must not block
+            // the sitting step. Use a separate per-wolf guard for the sit action.
             if (wolf.isSitting()) {
                 sitAttempted.remove(wolfId);
             } else if (!sitAttempted.contains(wolfId)) {
