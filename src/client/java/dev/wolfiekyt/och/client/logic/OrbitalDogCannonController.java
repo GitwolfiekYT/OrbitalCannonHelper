@@ -92,9 +92,27 @@ public final class OrbitalDogCannonController {
 
             UUID wolfId = wolf.getUuid();
 
-            // Check sitting every tick, but rate-limit toggle clicks per wolf.
-            // A right-click toggles sitting; repeated clicks before server sync cause
-            // the same wolf to alternate between sitting and standing.
+            // Equip armor BEFORE the final sit enforcement. In vanilla, interacting
+            // with a sitting wolf to equip body armor can make it stand up.
+            // If we sit first, armor interaction undoes that work.
+            if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
+                    && tick >= nextActionTick
+                    && selectHotbarItem(client, Items.WOLF_ARMOR)) {
+                rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                armorAttempted.add(wolfId);
+                // Wait for the server-side armor interaction to settle. Sitting
+                // enforcement below will run only after this action has completed.
+                nextActionTick = tick + 10;
+                return;
+            }
+
+            if (wolf.isWearingBodyArmor()) {
+                armorAttempted.add(wolfId);
+            }
+
+            // Final invariant: after the armor attempt, only send a sit toggle
+            // when the latest synchronized entity state says the wolf is standing.
+            // Never click a wolf that is already sitting.
             if (wolf.isSitting()) {
                 lastSitInteraction.remove(wolfId);
             } else {
@@ -108,24 +126,6 @@ public final class OrbitalDogCannonController {
                         return;
                     }
                 }
-                // Do not equip armor until the server confirms the wolf is sitting.
-                continue;
-            }
-
-            // Armor is rate-limited, but sitting enforcement above is not.
-            if (tick < nextActionTick) continue;
-
-            if (wolf.isWearingBodyArmor()) {
-                armorAttempted.add(wolfId);
-            } else if (!armorAttempted.contains(wolfId)
-                    && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                rightClickWolf(client, wolf, Hand.MAIN_HAND);
-                armorAttempted.add(wolfId);
-                // Armor interaction may stand the wolf up; wait for its server update
-                // before sending the corrective sit toggle.
-                lastSitInteraction.put(wolfId, tick);
-                scheduleNextAction();
-                return;
             }
         }
 
