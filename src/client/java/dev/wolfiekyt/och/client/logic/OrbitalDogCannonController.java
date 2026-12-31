@@ -13,7 +13,9 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -26,12 +28,12 @@ public final class OrbitalDogCannonController {
     private static final int GLOBAL_ACTION_MAX_TICKS = 9;
     private static final int TAME_RETRY_MIN_TICKS = 24;
     private static final int TAME_RETRY_MAX_TICKS = 32;
-    // Wait for the server to synchronize an equipment/sitting change before
-    // retrying that same wolf. Other wolves remain eligible during this period.
-    private static final int PREPARATION_RETRY_TICKS = 40;
-
+    // Each preparation action is sent at most once per wolf per aura session.
+    // This prevents stale client state from turning one right-click into an
+    // endless sit/stand toggle. Other wolves continue to be processed.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
-    private final Map<UUID, Integer> lastPreparationAttempt = new HashMap<>();
+    private final Set<UUID> armorAttempted = new HashSet<>();
+    private final Set<UUID> sitAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -43,7 +45,8 @@ public final class OrbitalDogCannonController {
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
         lastTameAttempt.clear();
-        lastPreparationAttempt.clear();
+        armorAttempted.clear();
+        sitAttempted.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -90,29 +93,28 @@ public final class OrbitalDogCannonController {
             if (!wolf.isOwner(player)) continue;
 
             UUID wolfId = wolf.getUuid();
-            Integer lastPreparation = lastPreparationAttempt.get(wolfId);
 
-            // If the server has acknowledged the requested state, release this
-            // wolf immediately so the next required action (if any) can proceed.
-            if (wolf.isWearingBodyArmor() || wolf.isSitting()) {
-                lastPreparationAttempt.remove(wolfId);
-            } else if (lastPreparation != null) {
-                if (tick - lastPreparation < PREPARATION_RETRY_TICKS) continue;
-                lastPreparationAttempt.remove(wolfId);
-            }
-
-            if (!wolf.isWearingBodyArmor() && selectHotbarItem(client, Items.WOLF_ARMOR)) {
+            if (wolf.isWearingBodyArmor()) {
+                armorAttempted.remove(wolfId);
+            } else if (!armorAttempted.contains(wolfId)
+                    && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
-                lastPreparationAttempt.put(wolfId, tick);
+                armorAttempted.add(wolfId);
                 scheduleNextAction();
                 return;
+            } else if (armorAttempted.contains(wolfId) && !wolf.isWearingBodyArmor()) {
+                // Do not spam an armor interaction while waiting for server sync.
+                // Move on to the next wolf instead of repeatedly targeting this one.
+                continue;
             }
 
-            if (!wolf.isSitting()) {
+            if (wolf.isSitting()) {
+                sitAttempted.remove(wolfId);
+            } else if (!sitAttempted.contains(wolfId)) {
                 Hand emptyHand = findEmptyHand(client);
                 if (emptyHand == null) continue;
                 rightClickWolf(client, wolf, emptyHand);
-                lastPreparationAttempt.put(wolfId, tick);
+                sitAttempted.add(wolfId);
                 scheduleNextAction();
                 return;
             }
@@ -120,7 +122,10 @@ public final class OrbitalDogCannonController {
 
         // Prune stale entries so the retry cache stays small during long sessions.
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
-        lastPreparationAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
+        armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
+                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
+        sitAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
+                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
     }
 
     /**
