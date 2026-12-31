@@ -43,23 +43,21 @@ public final class OCHClient implements ClientModInitializer {
                                     String cannon = StringArgumentType.getString(context, "cannon");
                                     if (!cannon.equalsIgnoreCase("orbitaldogcannon")) {
                                         context.getSource().sendFeedback(Text.literal(
-                                                "§cUnknown cannon. Available: orbitaldogcannon"));
+                                                "§cUnknown module. Available: orbitaldogcannon"));
                                         return 0;
                                     }
                                     return openMenu();
                                 }))));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            // Client commands are dispatched from ChatScreen. Defer opening until
-            // Minecraft has finished closing that screen, otherwise ChatScreen can
-            // immediately replace the requested menu with null.
+            // Defer opening until ChatScreen has finished closing.
             if (menuOpenRequested && client.currentScreen == null) {
                 menuOpenRequested = false;
                 client.setScreen(new OCHScreen());
             }
 
             while (activateKey.wasPressed()) {
-                if (client.currentScreen == null) CONTROLLER.start(client, OCHConfig.dogCount);
+                if (client.currentScreen == null) CONTROLLER.toggle(client);
             }
             CONTROLLER.tick(client);
         });
