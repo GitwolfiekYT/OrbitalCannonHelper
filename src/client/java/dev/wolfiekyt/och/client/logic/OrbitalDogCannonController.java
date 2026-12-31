@@ -138,14 +138,16 @@ public final class OrbitalDogCannonController {
     }
 
     private Hand findEmptyHand(MinecraftClient client) {
-        if (client.player.getOffHandStack().isEmpty()) return Hand.OFF_HAND;
+        // Prefer the normal main-hand empty slot, exactly like selecting a
+        // bone or wolf armor before the same interactEntity call.
         for (int slot = 0; slot < 9; slot++) {
             if (client.player.getInventory().getStack(slot).isEmpty()) {
                 client.player.getInventory().setSelectedSlot(slot);
                 return Hand.MAIN_HAND;
             }
         }
-        return null;
+        // Fall back to the offhand only when the hotbar has no empty slot.
+        return client.player.getOffHandStack().isEmpty() ? Hand.OFF_HAND : null;
     }
 
     private int randomBetween(int min, int max) {
