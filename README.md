@@ -11,10 +11,10 @@ The controller uses ordinary client interactions and checks the client-visible e
 
 ## Build
 
-Requires Java 21 and Gradle. Run:
+Requires Java 21. The included Gradle Wrapper pins Gradle 9.2.1. On Windows run:
 
 ```powershell
-gradle build
+.\\gradlew.bat build
 ```
 
 The remapped mod jar is created in `build/libs`.
