@@ -29,9 +29,8 @@ public final class OrbitalDogCannonController {
     // endless sit/stand toggle. Other wolves continue to be processed.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
-    // Retry seating until the server confirms the wolf is sitting.
-    private final Map<UUID, Integer> lastSitAttempt = new HashMap<>();
-    private static final int SIT_RETRY_TICKS = 5;
+    // One seating click per wolf per aura session; never spam a toggle action.
+    private final Set<UUID> sitAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
 
@@ -43,7 +42,7 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
-        lastSitAttempt.clear();
+        sitAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -104,23 +103,22 @@ public final class OrbitalDogCannonController {
 
             // One fast seating click per wolf. No shared cooldown and no return:
             // every eligible wolf in range is handled during this tick.
-            if (wolf.isSitting()) {
-                lastSitAttempt.remove(wolfId);
-            } else {
-                Integer lastSit = lastSitAttempt.get(wolfId);
-                if (lastSit == null || tick - lastSit >= SIT_RETRY_TICKS) {
-                    Hand emptyHand = findEmptyHand(client);
-                    if (emptyHand != null) {
-                        sendVanillaEntityInteract(client, wolf, emptyHand);
-                        lastSitAttempt.put(wolfId, tick);
-                    }
+            // isSitting() and isInSittingPose() are distinct vanilla states.
+            // Check both: the pose flag is the tracked state used for rendering,
+            // while the sitting flag can lag during client/server synchronization.
+            if (wolf.isSitting() || wolf.isInSittingPose()) {
+                sitAttempted.add(wolfId);
+            } else if (!sitAttempted.contains(wolfId)) {
+                Hand emptyHand = findEmptyHand(client);
+                if (emptyHand != null) {
+                    sendVanillaEntityInteract(client, wolf, emptyHand);
+                    sitAttempted.add(wolfId);
                 }
             }
         }
 
         // Prune stale entries so the retry cache stays small during long sessions.
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
-        lastSitAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
         armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
     }
