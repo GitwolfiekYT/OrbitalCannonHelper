@@ -13,9 +13,15 @@ public final class OCHScreen extends Screen {
     private int panelY;
     private boolean draggingSlider;
     private boolean listeningForKey;
+    private final Screen parent;
 
     public OCHScreen() {
+        this(null);
+    }
+
+    public OCHScreen(Screen parent) {
         super(Text.literal("Orbital Dog Cannon"));
+        this.parent = parent;
     }
 
     @Override
@@ -110,6 +116,7 @@ public final class OCHScreen extends Screen {
     @Override
     public void close() {
         OCHConfig.save();
-        super.close();
+        if (parent != null) client.setScreen(parent);
+        else super.close();
     }
 }
