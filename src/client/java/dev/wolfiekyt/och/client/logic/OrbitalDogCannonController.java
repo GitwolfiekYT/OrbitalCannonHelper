@@ -7,6 +7,8 @@ import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
+import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,8 +29,9 @@ public final class OrbitalDogCannonController {
     // endless sit/stand toggle. Other wolves continue to be processed.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
-    // One seating interaction per wolf per aura session. Never toggle it again.
-    private final Set<UUID> sitAttempted = new HashSet<>();
+    // Retry seating until the server confirms the wolf is sitting.
+    private final Map<UUID, Integer> lastSitAttempt = new HashMap<>();
+    private static final int SIT_RETRY_TICKS = 5;
     private boolean enabled;
     private int tick;
 
@@ -40,7 +43,7 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
-        sitAttempted.clear();
+        lastSitAttempt.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -102,18 +105,22 @@ public final class OrbitalDogCannonController {
             // One fast seating click per wolf. No shared cooldown and no return:
             // every eligible wolf in range is handled during this tick.
             if (wolf.isSitting()) {
-                sitAttempted.add(wolfId);
-            } else if (!sitAttempted.contains(wolfId)) {
-                Hand emptyHand = findEmptyHand(client);
-                if (emptyHand != null) {
-                    rightClickWolf(client, wolf, emptyHand);
-                    sitAttempted.add(wolfId);
+                lastSitAttempt.remove(wolfId);
+            } else {
+                Integer lastSit = lastSitAttempt.get(wolfId);
+                if (lastSit == null || tick - lastSit >= SIT_RETRY_TICKS) {
+                    Hand emptyHand = findEmptyHand(client);
+                    if (emptyHand != null) {
+                        sendVanillaEntityInteract(client, wolf, emptyHand);
+                        lastSitAttempt.put(wolfId, tick);
+                    }
                 }
             }
         }
 
         // Prune stale entries so the retry cache stays small during long sessions.
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
+        lastSitAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
         armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
     }
@@ -135,6 +142,20 @@ public final class OrbitalDogCannonController {
             }
         }
         return false;
+    }
+
+    /**
+     * Sends the vanilla entity-interaction packet directly. This avoids the
+     * client-side interaction result short-circuiting the empty-hand wolf click.
+     * The selected hotbar slot is synchronized first so the server sees AIR.
+     */
+    private void sendVanillaEntityInteract(MinecraftClient client, WolfEntity wolf, Hand hand) {
+        if (hand == Hand.MAIN_HAND) {
+            client.getNetworkHandler().sendPacket(
+                    new UpdateSelectedSlotC2SPacket(client.player.getInventory().getSelectedSlot()));
+        }
+        client.getNetworkHandler().sendPacket(PlayerInteractEntityC2SPacket.interact(
+                wolf, client.player.isSneaking(), hand));
     }
 
     private Hand findEmptyHand(MinecraftClient client) {
