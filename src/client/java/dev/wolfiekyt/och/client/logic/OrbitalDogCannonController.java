@@ -140,6 +140,9 @@ public final class OrbitalDogCannonController {
         for (int slot = 0; slot < 9; slot++) {
             if (client.player.getInventory().getStack(slot).isOf(item)) {
                 client.player.getInventory().setSelectedSlot(slot);
+                // Flush the selected-slot packet before the interaction packet.
+                // Integrated singleplayer shares inventory state and hides this race.
+                client.interactionManager.syncSelectedSlot();
                 return true;
             }
         }
