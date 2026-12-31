@@ -58,6 +58,7 @@ public final class OCHClient implements ClientModInitializer {
     public static void updateActivationKey(int keyCode) {
         OCHConfig.activationKey = keyCode;
         activateKey.setBoundKey(InputUtil.Type.KEYSYM.createFromCode(keyCode));
+        KeyBinding.updateKeysByCode();
         net.minecraft.client.MinecraftClient.getInstance().options.write();
         OCHConfig.save();
     }
