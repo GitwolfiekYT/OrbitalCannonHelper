@@ -26,8 +26,8 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class OrbitalDogCannonController {
     private static final int GLOBAL_ACTION_MIN_TICKS = 6;
     private static final int GLOBAL_ACTION_MAX_TICKS = 9;
-    private static final int TAME_RETRY_MIN_TICKS = 24;
-    private static final int TAME_RETRY_MAX_TICKS = 32;
+    // Retry bone interactions every client tick until the server tames the wolf.
+    private static final int TAME_RETRY_MIN_TICKS = 1;
     // Each preparation action is sent at most once per wolf per aura session.
     // This prevents stale client state from turning one right-click into an
     // endless sit/stand toggle. Other wolves continue to be processed.
@@ -85,7 +85,7 @@ public final class OrbitalDogCannonController {
 
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 lastTameAttempt.put(wolf.getUuid(), tick);
-                scheduleNextAction();
+                nextActionTick = tick + TAME_RETRY_MIN_TICKS;
                 return;
             }
 
@@ -95,7 +95,9 @@ public final class OrbitalDogCannonController {
             UUID wolfId = wolf.getUuid();
 
             if (wolf.isWearingBodyArmor()) {
-                armorAttempted.remove(wolfId);
+                // Keep latched for this aura session; delayed entity updates
+                // must not cause another armor interaction.
+                armorAttempted.add(wolfId);
             } else if (!armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
@@ -107,7 +109,9 @@ public final class OrbitalDogCannonController {
             // Whether armor was just attempted or is still syncing must not block
             // the sitting step. Use a separate per-wolf guard for the sit action.
             if (wolf.isSitting()) {
-                sitAttempted.remove(wolfId);
+                // Keep latched even if a stale server update briefly reports standing.
+                // Otherwise a second right-click would actively stand the wolf up.
+                sitAttempted.add(wolfId);
             } else if (!sitAttempted.contains(wolfId)) {
                 Hand emptyHand = findEmptyHand(client);
                 if (emptyHand == null) continue;
