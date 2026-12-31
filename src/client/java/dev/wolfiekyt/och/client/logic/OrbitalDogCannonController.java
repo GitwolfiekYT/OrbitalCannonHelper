@@ -27,6 +27,8 @@ public final class OrbitalDogCannonController {
     private int retries;
     private int spawnRoundTarget;
     private int spawnSent;
+    private UUID actionTarget;
+    private int actionTick;
 
     public void start(MinecraftClient client, int count) {
         if (stage != Stage.IDLE) {
@@ -46,6 +48,8 @@ public final class OrbitalDogCannonController {
                 .forEach(wolf -> before.add(wolf.getUuid()));
         stage = Stage.SPAWNING;
         tick = cursor = retries = spawnSent = 0;
+        actionTarget = null;
+        actionTick = -100;
         spawnRoundTarget = requested;
         feedback(client, "§bOCH §7Preparing " + requested + " wolves...");
     }
@@ -107,13 +111,14 @@ public final class OrbitalDogCannonController {
                     fail(client, "A spawned wolf is owned by another player; stopping safely.");
                     return;
                 }
-                if (tick % 2 == 0) {
+                if (canActOn(wolf)) {
                     if (!selectItem(client, Items.BONE)) {
                         fail(client, "Bones not found in inventory.");
                         return;
                     }
                     client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
                     client.player.swingHand(Hand.MAIN_HAND);
+                    markAction(wolf);
                 }
             }
             case ARMORING -> {
@@ -128,13 +133,14 @@ public final class OrbitalDogCannonController {
                     return;
                 }
                 if (wolf.isWearingBodyArmor()) cursor++;
-                else if (tick % 2 == 0) {
+                else if (canActOn(wolf)) {
                     if (!selectItem(client, Items.WOLF_ARMOR)) {
                         fail(client, "Wolf armor not found in inventory.");
                         return;
                     }
                     client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
                     client.player.swingHand(Hand.MAIN_HAND);
+                    markAction(wolf);
                 }
             }
             case SITTING -> {
@@ -149,13 +155,14 @@ public final class OrbitalDogCannonController {
                     return;
                 }
                 if (wolf.isSitting()) cursor++;
-                else if (tick % 2 == 0) {
+                else if (canActOn(wolf)) {
                     if (!selectEmptyHand(client)) {
                         fail(client, "An empty hotbar slot is required to make wolves sit.");
                         return;
                     }
                     client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
                     client.player.swingHand(Hand.MAIN_HAND);
+                    markAction(wolf);
                 }
             }
             case VERIFYING -> {
@@ -180,6 +187,15 @@ public final class OrbitalDogCannonController {
         for (WolfEntity wolf : found) {
             if (wolves.stream().noneMatch(existing -> existing.getUuid().equals(wolf.getUuid()))) wolves.add(wolf);
         }
+    }
+
+    private boolean canActOn(WolfEntity wolf) {
+        return !wolf.getUuid().equals(actionTarget) || tick - actionTick >= 8;
+    }
+
+    private void markAction(WolfEntity wolf) {
+        actionTarget = wolf.getUuid();
+        actionTick = tick;
     }
 
     private boolean selectItem(MinecraftClient client, Item item) {
@@ -224,5 +240,7 @@ public final class OrbitalDogCannonController {
         before.clear();
         wolves.clear();
         cursor = tick = retries = spawnSent = spawnRoundTarget = 0;
+        actionTarget = null;
+        actionTick = -100;
     }
 }
