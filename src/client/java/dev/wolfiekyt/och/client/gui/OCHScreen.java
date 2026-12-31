@@ -2,6 +2,7 @@ package dev.wolfiekyt.och.client.gui;
 
 import dev.wolfiekyt.och.client.OCHClient;
 import dev.wolfiekyt.och.client.config.OCHConfig;
+import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.input.KeyInput;
@@ -58,11 +59,14 @@ public final class OCHScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button != 0) return super.mouseClicked(mouseX, mouseY, button);
+    public boolean mouseClicked(Click click, boolean doubled) {
+        double mouseX = click.x();
+        double mouseY = click.y();
+        int button = click.button();
+        if (button != 0) return super.mouseClicked(click, doubled);
         if (mouseX >= panelX + 15 && mouseX <= panelX + 325 && mouseY >= panelY + 96 && mouseY <= panelY + 115) {
             draggingSlider = true;
-            updateSlider(mouseX);
+            updateSlider(click.x());
             return true;
         }
         if (mouseX >= panelX + 165 && mouseX <= panelX + 325 && mouseY >= panelY + 120 && mouseY <= panelY + 150) {
@@ -74,22 +78,22 @@ public final class OCHScreen extends Screen {
             close();
             return true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return super.mouseClicked(click, doubled);
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double deltaX, double deltaY) {
-        if (draggingSlider && button == 0) {
+    public boolean mouseDragged(Click click, double deltaX, double deltaY) {
+        if (draggingSlider && click.button() == 0) {
             updateSlider(mouseX);
             return true;
         }
-        return super.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
+        return super.mouseDragged(click, deltaX, deltaY);
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+    public boolean mouseReleased(Click click) {
         draggingSlider = false;
-        return super.mouseReleased(mouseX, mouseY, button);
+        return super.mouseReleased(click);
     }
 
     private void updateSlider(double mouseX) {
