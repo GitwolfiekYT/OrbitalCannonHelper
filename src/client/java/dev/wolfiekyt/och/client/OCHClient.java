@@ -21,6 +21,7 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.lit
 public final class OCHClient implements ClientModInitializer {
     public static KeyBinding activateKey;
     public static final OrbitalDogCannonController CONTROLLER = new OrbitalDogCannonController();
+    private static boolean menuOpenRequested;
 
     @Override
     public void onInitializeClient() {
@@ -49,6 +50,14 @@ public final class OCHClient implements ClientModInitializer {
                                 }))));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            // Client commands are dispatched from ChatScreen. Defer opening until
+            // Minecraft has finished closing that screen, otherwise ChatScreen can
+            // immediately replace the requested menu with null.
+            if (menuOpenRequested && client.currentScreen == null) {
+                menuOpenRequested = false;
+                client.setScreen(new OCHScreen());
+            }
+
             while (activateKey.wasPressed()) {
                 if (client.currentScreen == null) CONTROLLER.start(client, OCHConfig.dogCount);
             }
@@ -57,7 +66,7 @@ public final class OCHClient implements ClientModInitializer {
     }
 
     private static int openMenu() {
-        MinecraftClient.getInstance().setScreen(new OCHScreen());
+        menuOpenRequested = true;
         return 1;
     }
 
