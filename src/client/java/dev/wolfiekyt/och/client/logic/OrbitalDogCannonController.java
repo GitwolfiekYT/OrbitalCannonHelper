@@ -7,8 +7,6 @@ import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
-import net.minecraft.network.packet.c2s.play.PlayerInteractEntityC2SPacket;
-import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -111,7 +109,7 @@ public final class OrbitalDogCannonController {
             } else if (!sitAttempted.contains(wolfId)) {
                 Hand emptyHand = findEmptyHand(client);
                 if (emptyHand != null) {
-                    sendVanillaEntityInteract(client, wolf, emptyHand);
+                    rightClickWolf(client, wolf, emptyHand);
                     sitAttempted.add(wolfId);
                 }
             }
@@ -140,20 +138,6 @@ public final class OrbitalDogCannonController {
             }
         }
         return false;
-    }
-
-    /**
-     * Sends the vanilla entity-interaction packet directly. This avoids the
-     * client-side interaction result short-circuiting the empty-hand wolf click.
-     * The selected hotbar slot is synchronized first so the server sees AIR.
-     */
-    private void sendVanillaEntityInteract(MinecraftClient client, WolfEntity wolf, Hand hand) {
-        if (hand == Hand.MAIN_HAND) {
-            client.getNetworkHandler().sendPacket(
-                    new UpdateSelectedSlotC2SPacket(client.player.getInventory().getSelectedSlot()));
-        }
-        client.getNetworkHandler().sendPacket(PlayerInteractEntityC2SPacket.interact(
-                wolf, client.player.isSneaking(), hand));
     }
 
     private Hand findEmptyHand(MinecraftClient client) {
