@@ -268,6 +268,7 @@ public final class OrbitalDogCannonController {
     }
 
     private boolean selectEmptyHand(MinecraftClient client) {
+        restoreTemporarySwap(client);
         var inventory = client.player.getInventory();
         for (int slot = 0; slot < 9; slot++) {
             if (inventory.getStack(slot).isEmpty()) {
