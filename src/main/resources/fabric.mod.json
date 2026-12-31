@@ -3,7 +3,7 @@
   "id": "och",
   "version": "${version}",
   "name": "Orbital Cannon Helper",
-  "description": "Client-side preparation assistant for Orbital Dog Cannon.",
+  "description": "Client-side Dog Aura that tames, equips, and sits nearby wolves.",
   "authors": ["wolfiekYT"],
   "license": "MIT",
   "environment": "client",
