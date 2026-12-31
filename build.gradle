@@ -17,6 +17,10 @@ repositories {
 
 loom {
     splitEnvironmentSourceSets()
+    mixin {
+        // Loom 1.14 remaps mixin targets directly; no legacy refmap AP needed.
+        useLegacyMixinAp = false
+    }
     mods {
         "och" {
             sourceSet sourceSets.main
