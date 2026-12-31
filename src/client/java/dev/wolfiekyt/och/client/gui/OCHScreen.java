@@ -50,9 +50,7 @@ public final class OCHScreen extends Screen {
 
     @Override
     public void renderBackground(DrawContext context, int mouseX, int mouseY, float delta) {
-        // Screen.render() invokes this exactly once before rendering child widgets.
-        // Do not call renderBackground() from render() as well: that applies the
-        // world blur twice and can crash on some Minecraft 1.21.x render paths.
+        // Screen.render() invokes this exactly once. Avoid a second world blur.
         super.renderBackground(context, mouseX, mouseY, delta);
 
         int x = panelX;
@@ -62,25 +60,24 @@ public final class OCHScreen extends Screen {
         context.fill(x, y + 229, x + 340, y + 232, 0xFF55D6BE);
 
         context.drawText(textRenderer, "ORBITAL CANNON HELPER", x + 18, y + 16, 0xFF55D6BE, false);
-        context.drawText(textRenderer, "Orbital Dog Cannon", x + 18, y + 42, 0xFFFFFFFF, false);
-        context.drawText(textRenderer, "Количество волков", x + 18, y + 78, 0xFF9BAABD, false);
-        context.drawText(textRenderer, Integer.toString(OCHConfig.dogCount), x + 300, y + 78, 0xFFFFFFFF, false);
+        context.drawText(textRenderer, "DOG AURA", x + 18, y + 42, 0xFFFFFFFF, false);
+        context.drawText(textRenderer, "Радиус действия", x + 18, y + 78, 0xFF9BAABD, false);
+        context.drawText(textRenderer, OCHConfig.auraRadius + " блоков", x + 274, y + 78, 0xFFFFFFFF, false);
 
         int sx = x + 20;
         int sy = y + 105;
         context.fill(sx, sy, sx + 300, sy + 4, 0xFF39465A);
-        int knob = sx + Math.round((OCHConfig.dogCount - 1) / 99.0f * 300);
+        int knob = sx + Math.round((OCHConfig.auraRadius - 2) / 10.0f * 300);
         context.fill(sx, sy, knob, sy + 4, 0xFF55D6BE);
         context.fill(knob - 5, sy - 5, knob + 5, sy + 9, 0xFFFFFFFF);
 
-        context.drawText(textRenderer, "Клавиша запуска", x + 18, y + 130, 0xFF9BAABD, false);
-        context.drawText(textRenderer, "Смотри на блок перед запуском.", x + 18, y + 207, 0xFF8797AA, false);
-        context.drawText(textRenderer, "После настройки нажми кнопку сохранения.", x + 18, y + 218, 0xFF8797AA, false);
+        context.drawText(textRenderer, "Клавиша включения / выключения", x + 18, y + 130, 0xFF9BAABD, false);
+        context.drawText(textRenderer, "Приручает и усаживает ваших волков рядом.", x + 18, y + 207, 0xFF8797AA, false);
+        context.drawText(textRenderer, "Броню надевает, если она есть в хотбаре.", x + 18, y + 218, 0xFF8797AA, false);
     }
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        // The superclass renders the background once, then this screen's widgets.
         super.render(context, mouseX, mouseY, delta);
     }
 
@@ -113,7 +110,7 @@ public final class OCHScreen extends Screen {
 
     private void updateSlider(double mouseX) {
         float progress = (float) Math.max(0, Math.min(1, (mouseX - (panelX + 20)) / 300.0));
-        OCHConfig.dogCount = 1 + Math.round(progress * 99);
+        OCHConfig.auraRadius = 2 + Math.round(progress * 10);
     }
 
     @Override
