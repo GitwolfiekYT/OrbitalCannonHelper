@@ -84,7 +84,7 @@ public final class OCHScreen extends Screen {
     @Override
     public boolean mouseDragged(Click click, double deltaX, double deltaY) {
         if (draggingSlider && click.button() == 0) {
-            updateSlider(mouseX);
+            updateSlider(click.x());
             return true;
         }
         return super.mouseDragged(click, deltaX, deltaY);
