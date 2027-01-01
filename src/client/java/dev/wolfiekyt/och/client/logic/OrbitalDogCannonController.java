@@ -13,7 +13,9 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -28,6 +30,7 @@ public final class OrbitalDogCannonController {
     private static final int TAME_RETRY_MAX_TICKS = 32;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
+    private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -39,6 +42,7 @@ public final class OrbitalDogCannonController {
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
         lastTameAttempt.clear();
+        armorAttempted.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -84,16 +88,14 @@ public final class OrbitalDogCannonController {
             // Never alter another player's tamed wolves.
             if (!wolf.isOwner(player)) continue;
 
-            if (!wolf.isWearingBodyArmor() && selectHotbarItem(client, Items.WOLF_ARMOR)) {
+            // Taming already makes the wolf sit in vanilla. Once tame is
+            // confirmed, never use bones on it again. Equip armor exactly once,
+            // then leave this wolf completely alone (especially do not toggle sit).
+            if (!wolf.isWearingBodyArmor()
+                    && !armorAttempted.contains(wolf.getUuid())
+                    && selectHotbarItem(client, Items.WOLF_ARMOR)) {
+                armorAttempted.add(wolf.getUuid());
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
-                scheduleNextAction();
-                return;
-            }
-
-            if (!wolf.isSitting()) {
-                Hand emptyHand = findEmptyHand(client);
-                if (emptyHand == null) continue;
-                rightClickWolf(client, wolf, emptyHand);
                 scheduleNextAction();
                 return;
             }
@@ -101,6 +103,8 @@ public final class OrbitalDogCannonController {
 
         // Prune stale entries so the retry cache stays small during long sessions.
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
+        armorAttempted.removeIf(uuid -> client.world.getEntityById(0) == null
+                && nearbyWolves.stream().noneMatch(wolf -> wolf.getUuid().equals(uuid)));
     }
 
     /**
