@@ -140,7 +140,4 @@ public final class OrbitalDogCannonController {
         return false;
     }
 
-    private int randomBetween(int min, int max) {
-        return ThreadLocalRandom.current().nextInt(min, max + 1);
-    }
 }
