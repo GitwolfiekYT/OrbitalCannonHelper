@@ -1,15 +1,12 @@
 package dev.wolfiekyt.och.client.logic;
 
 import dev.wolfiekyt.och.client.config.OCHConfig;
-import dev.wolfiekyt.och.mixin.KeyBindingAccessor;
-import dev.wolfiekyt.och.mixin.MinecraftClientAccessor;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
 import net.minecraft.text.Text;
+import net.minecraft.util.Hand;
 import net.minecraft.util.hit.EntityHitResult;
 
 import java.util.HashMap;
@@ -19,15 +16,16 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Dog Aura: processes nearby wolves through Minecraft's queued vanilla use-key input.
+ * Dog Aura: prepares every eligible wolf in range without requiring the player
+ * to aim at it. Entity interactions go through the vanilla interaction manager.
  */
 public final class OrbitalDogCannonController {
-    // Retry twice per second; the vanilla item-use cooldown still gates each click.
     private static final int TAME_RETRY_TICKS = 10;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> tameConfirmed = new HashSet<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
+    private final Set<UUID> sitAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
 
@@ -40,6 +38,7 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.clear();
         tameConfirmed.clear();
         armorAttempted.clear();
+        sitAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -63,13 +62,9 @@ public final class OrbitalDogCannonController {
                         && wolf.squaredDistanceTo(player) <= effectiveRadius * effectiveRadius);
 
         for (WolfEntity wolf : nearbyWolves) {
-            // Dog Aura only acts on the wolf the player is already looking at.
-            if (!(client.crosshairTarget instanceof EntityHitResult hit)
-                    || hit.getEntity() != wolf) continue;
-
             UUID wolfId = wolf.getUuid();
 
-            // A successful-tame status packet is authoritative before tame metadata arrives.
+            // The successful-tame status arrives before tame metadata is synchronized.
             if (!wolf.isTamed() && tameConfirmed.contains(wolfId)) continue;
 
             if (!wolf.isTamed()) {
@@ -77,7 +72,7 @@ public final class OrbitalDogCannonController {
                 Integer last = lastTameAttempt.get(wolfId);
                 if (last != null && tick - last < TAME_RETRY_TICKS) continue;
 
-                if (queueVanillaUseClick(client, wolf)) {
+                if (interactWithWolf(client, wolf)) {
                     lastTameAttempt.put(wolfId, tick);
                     return;
                 }
@@ -88,9 +83,10 @@ public final class OrbitalDogCannonController {
             if (!wolf.isOwner(player)) continue;
 
             tameConfirmed.remove(wolfId);
+
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                if (queueVanillaUseClick(client, wolf)) {
+                if (interactWithWolf(client, wolf)) {
                     armorAttempted.add(wolfId);
                     return;
                 }
@@ -98,6 +94,18 @@ public final class OrbitalDogCannonController {
             }
             if (wolf.isWearingBodyArmor()) {
                 armorAttempted.add(wolfId);
+            }
+
+            // Sitting is a separate vanilla empty-hand interaction, performed once.
+            if (wolf.isInSittingPose()) {
+                sitAttempted.add(wolfId);
+                continue;
+            }
+            if (!sitAttempted.contains(wolfId) && selectEmptyHotbarSlot(client)) {
+                if (interactWithWolf(client, wolf)) {
+                    sitAttempted.add(wolfId);
+                    return;
+                }
             }
         }
 
@@ -114,32 +122,31 @@ public final class OrbitalDogCannonController {
     }
 
     /**
-     * Queues the currently bound use-key as a normal press/release pair.
-     * Minecraft's own handleInputEvents consumes the queued press and runs
-     * doItemUse() against the real crosshair target on the next client tick.
-     * No target redirection, camera movement, or direct interaction call occurs.
+     * Uses the same vanilla interaction-manager path used by normal entity
+     * interactions, but supplies the selected nearby wolf directly. This does
+     * not depend on crosshairTarget and never changes the camera.
      */
-    private boolean queueVanillaUseClick(MinecraftClient client, WolfEntity wolf) {
-        if (!(client.crosshairTarget instanceof EntityHitResult hit)
-                || hit.getEntity() != wolf) {
-            return false;
-        }
-
-        MinecraftClientAccessor clientAccessor = (MinecraftClientAccessor) client;
-        if (clientAccessor.och$getItemUseCooldown() > 0) return false;
-
-        InputUtil.Key useKey = ((KeyBindingAccessor) client.options.useKey).och$getBoundKey();
-
-        // This is the same KeyBinding event sequence used by vanilla input callbacks.
-        KeyBinding.setKeyPressed(useKey, true);
-        KeyBinding.onKeyPressed(useKey);
-        KeyBinding.setKeyPressed(useKey, false);
+    private boolean interactWithWolf(MinecraftClient client, WolfEntity wolf) {
+        var player = client.player;
+        var hit = new EntityHitResult(wolf, wolf.getBoundingBox().getCenter());
+        client.interactionManager.interactEntityAtLocation(
+                player, wolf, hit, Hand.MAIN_HAND);
         return true;
     }
 
     private boolean selectHotbarItem(MinecraftClient client, Item item) {
         for (int slot = 0; slot < 9; slot++) {
             if (client.player.getInventory().getStack(slot).isOf(item)) {
+                client.player.getInventory().setSelectedSlot(slot);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean selectEmptyHotbarSlot(MinecraftClient client) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (client.player.getInventory().getStack(slot).isEmpty()) {
                 client.player.getInventory().setSelectedSlot(slot);
                 return true;
             }
