@@ -20,12 +20,11 @@ import java.util.UUID;
  * to aim at it. Entity interactions go through the vanilla interaction manager.
  */
 public final class OrbitalDogCannonController {
-    private static final int TAME_RETRY_TICKS = 10;
+    // Retry every 2 ticks (10 times per second); stop immediately on tame status/state.\n    private static final int TAME_RETRY_TICKS = 2;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> tameConfirmed = new HashSet<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
-    private final Set<UUID> sitAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
 
@@ -38,7 +37,6 @@ public final class OrbitalDogCannonController {
         lastTameAttempt.clear();
         tameConfirmed.clear();
         armorAttempted.clear();
-        sitAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -82,8 +80,6 @@ public final class OrbitalDogCannonController {
             // Never alter another player's tamed wolves.
             if (!wolf.isOwner(player)) continue;
 
-            tameConfirmed.remove(wolfId);
-
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 if (interactWithWolf(client, wolf)) {
@@ -96,17 +92,6 @@ public final class OrbitalDogCannonController {
                 armorAttempted.add(wolfId);
             }
 
-            // Sitting is a separate vanilla empty-hand interaction, performed once.
-            if (wolf.isInSittingPose()) {
-                sitAttempted.add(wolfId);
-                continue;
-            }
-            if (!sitAttempted.contains(wolfId) && selectEmptyHotbarSlot(client)) {
-                if (interactWithWolf(client, wolf)) {
-                    sitAttempted.add(wolfId);
-                    return;
-                }
-            }
         }
 
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
@@ -144,13 +129,4 @@ public final class OrbitalDogCannonController {
         return false;
     }
 
-    private boolean selectEmptyHotbarSlot(MinecraftClient client) {
-        for (int slot = 0; slot < 9; slot++) {
-            if (client.player.getInventory().getStack(slot).isEmpty()) {
-                client.player.getInventory().setSelectedSlot(slot);
-                return true;
-            }
-        }
-        return false;
-    }
 }
