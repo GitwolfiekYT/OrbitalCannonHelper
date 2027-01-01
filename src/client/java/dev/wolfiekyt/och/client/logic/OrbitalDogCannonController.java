@@ -71,8 +71,9 @@ public final class OrbitalDogCannonController {
                 Integer last = lastTameAttempt.get(wolf.getUuid());
                 if (last != null && tick - last < TAME_RETRY_TICKS) continue;
 
-                rightClickWolf(client, wolf);
-                lastTameAttempt.put(wolf.getUuid(), tick);
+                if (rightClickWolf(client, wolf)) {
+                    lastTameAttempt.put(wolf.getUuid(), tick);
+                }
                 return;
             }
 
@@ -85,8 +86,9 @@ public final class OrbitalDogCannonController {
             UUID wolfId = wolf.getUuid();
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                rightClickWolf(client, wolf);
-                armorAttempted.add(wolfId);
+                if (rightClickWolf(client, wolf)) {
+                    armorAttempted.add(wolfId);
+                }
                 return;
             }
             if (wolf.isWearingBodyArmor()) {
@@ -107,11 +109,15 @@ public final class OrbitalDogCannonController {
      * Only the temporary hit result is redirected; player rotation and camera
      * are never changed.
      */
-    private void rightClickWolf(MinecraftClient client, WolfEntity wolf) {
+    private boolean rightClickWolf(MinecraftClient client, WolfEntity wolf) {
+        MinecraftClientAccessor accessor = (MinecraftClientAccessor) client;
+        if (accessor.och$getItemUseCooldown() > 0) return false;
+
         HitResult previousTarget = client.crosshairTarget;
         try {
             client.crosshairTarget = new EntityHitResult(wolf, wolf.getBoundingBox().getCenter());
-            ((MinecraftClientAccessor) client).och$invokeDoItemUse();
+            accessor.och$invokeDoItemUse();
+            return true;
         } finally {
             client.crosshairTarget = previousTarget;
         }
