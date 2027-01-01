@@ -85,7 +85,7 @@ public final class OrbitalDogCannonController {
             UUID wolfId = wolf.getUuid();
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                rightClickWolf(client, wolf);
                 armorAttempted.add(wolfId);
                 return;
             }
