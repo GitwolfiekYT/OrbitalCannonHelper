@@ -6,6 +6,7 @@ import net.minecraft.entity.EntityStatuses;
 import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.UpdateSelectedSlotC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
 
@@ -142,7 +143,7 @@ public final class OrbitalDogCannonController {
                 client.player.getInventory().setSelectedSlot(slot);
                 // Flush the selected-slot packet before the interaction packet.
                 // Integrated singleplayer shares inventory state and hides this race.
-                client.interactionManager.syncSelectedSlot();
+                client.getNetworkHandler().sendPacket(new UpdateSelectedSlotC2SPacket(slot));
                 return true;
             }
         }
