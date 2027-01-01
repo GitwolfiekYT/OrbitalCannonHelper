@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class TameableEntityMixin {
     @Inject(method = "handleStatus", at = @At("HEAD"))
     private void och$onTameStatus(byte status, CallbackInfo ci) {
-        if (status == 7) {
-            OCHClient.CONTROLLER.onWolfTameSuccess((WolfEntity) (Object) this);
+        if (status == 6 || status == 7) {
+            OCHClient.CONTROLLER.onWolfTameStatus((WolfEntity) (Object) this, status);
         }
     }
 }
