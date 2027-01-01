@@ -7,7 +7,6 @@
   "authors": ["wolfiekYT"],
   "license": "MIT",
   "environment": "client",
-  "mixins": ["och.client.mixins.json"],
   "entrypoints": {
     "client": ["dev.wolfiekyt.och.client.OCHClient"],
     "modmenu": ["dev.wolfiekyt.och.client.OCHModMenu"]
