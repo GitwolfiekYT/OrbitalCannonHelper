@@ -20,7 +20,8 @@ import java.util.UUID;
  * to aim at it. Entity interactions go through the vanilla interaction manager.
  */
 public final class OrbitalDogCannonController {
-    // Retry every 2 ticks (10 times per second); stop immediately on tame status/state.\n    private static final int TAME_RETRY_TICKS = 2;
+    // Retry every 2 ticks (10 times per second); stop immediately on tame status/state.
+    private static final int TAME_RETRY_TICKS = 2;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> tameConfirmed = new HashSet<>();
