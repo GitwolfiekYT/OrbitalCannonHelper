@@ -20,11 +20,10 @@ import java.util.UUID;
  * to aim at it. Entity interactions go through the vanilla interaction manager.
  */
 public final class OrbitalDogCannonController {
-    // Retry every 2 ticks (10 times per second); stop immediately on tame status/state.
-    private static final int TAME_RETRY_TICKS = 2;
-
+    // Only one bone interaction may be awaiting the server's tame result per wolf.
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> tameConfirmed = new HashSet<>();
+    private final Set<UUID> tamePending = new HashSet<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
@@ -37,6 +36,7 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         tameConfirmed.clear();
+        tamePending.clear();
         armorAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -63,16 +63,20 @@ public final class OrbitalDogCannonController {
         for (WolfEntity wolf : nearbyWolves) {
             UUID wolfId = wolf.getUuid();
 
-            // The successful-tame status arrives before tame metadata is synchronized.
-            if (!wolf.isTamed() && tameConfirmed.contains(wolfId)) continue;
+            // A successful status locks this wolf permanently against further bones,
+            // even during the short interval before tame metadata is synchronized.
+            if (tameConfirmed.contains(wolfId)) {
+                if (!wolf.isTamed()) continue;
+            }
 
             if (!wolf.isTamed()) {
+                // Never queue multiple bone interactions while the previous result is
+                // still in flight. A failed-tame status immediately unlocks the next try.
+                if (tamePending.contains(wolfId)) continue;
                 if (!selectHotbarItem(client, Items.BONE)) continue;
-                Integer last = lastTameAttempt.get(wolfId);
-                if (last != null && tick - last < TAME_RETRY_TICKS) continue;
 
                 if (interactWithWolf(client, wolf)) {
-                    lastTameAttempt.put(wolfId, tick);
+                    tamePending.add(wolfId);
                     return;
                 }
                 continue;
@@ -102,9 +106,17 @@ public final class OrbitalDogCannonController {
      * Called for vanilla's successful-taming status (7), stopping bone retries
      * before the tame-state metadata update arrives.
      */
-    public void onWolfTameSuccess(WolfEntity wolf) {
-        tameConfirmed.add(wolf.getUuid());
-        lastTameAttempt.remove(wolf.getUuid());
+    public void onWolfTameStatus(WolfEntity wolf, byte status) {
+        UUID wolfId = wolf.getUuid();
+        if (status == 7) {
+            // Lock immediately at the first successful-tame packet.
+            tameConfirmed.add(wolfId);
+            tamePending.remove(wolfId);
+        } else if (status == 6) {
+            // Vanilla reports a failed bone attempt with status 6. Retry as soon
+            // as that response arrives instead of waiting an arbitrary timer.
+            tamePending.remove(wolfId);
+        }
     }
 
     /**
