@@ -5,14 +5,11 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
-import net.minecraft.util.hit.EntityHitResult;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -28,6 +25,7 @@ public final class OrbitalDogCannonController {
     private static final int TAME_RETRY_MAX_TICKS = 32;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
+    private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -39,6 +37,7 @@ public final class OrbitalDogCannonController {
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
         lastTameAttempt.clear();
+        armorAttempted.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -87,13 +86,16 @@ public final class OrbitalDogCannonController {
             // Taming already makes the wolf sit in vanilla. Once tame is
             // confirmed, never use bones on it again. Equip armor exactly once,
             // then leave this wolf completely alone (especially do not toggle sit).
-            if (!wolf.isWearingBodyArmor()
+            UUID wolfId = wolf.getUuid();
+            if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                // Retry only while the server has not synchronized equipped armor.
-                // As soon as armor is visible on the wolf, this branch stops forever.
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                armorAttempted.add(wolfId);
                 scheduleNextAction();
                 return;
+            }
+            if (wolf.isWearingBodyArmor()) {
+                armorAttempted.add(wolfId);
             }
         }
 
@@ -102,37 +104,12 @@ public final class OrbitalDogCannonController {
     }
 
     /**
-     * Performs a real entity right-click using the same interaction-manager path
-     * as vanilla, with a precise hit position. The server first receives the
-     * temporary look direction toward the wolf, so the interaction is player-like.
-     * The local camera rotation is restored immediately to avoid snapping the view.
+     * Uses the exact vanilla entity interaction entry point used by a player's
+     * normal right-click. No synthetic look packet, forced hit position, or
+     * manual swing: interactEntity sends the actual entity interaction packet.
      */
     private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
-        var player = client.player;
-        float oldYaw = player.getYaw();
-        float oldPitch = player.getPitch();
-
-        Vec3d hitPos = wolf.getBoundingBox().getCenter();
-        Vec3d eyePos = player.getEyePos();
-        Vec3d direction = hitPos.subtract(eyePos);
-
-        float targetYaw = (float) (MathHelper.atan2(direction.z, direction.x)
-                * (180.0 / Math.PI)) - 90.0F;
-        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
-        float targetPitch = (float) (-(MathHelper.atan2(direction.y, horizontalLength)
-                * (180.0 / Math.PI)));
-
-        player.setYaw(targetYaw);
-        player.setPitch(targetPitch);
-        player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
-
-        client.interactionManager.interactEntityAtLocation(
-                player, wolf, new EntityHitResult(wolf, hitPos), hand);
-        player.swingHand(hand);
-
-        player.setYaw(oldYaw);
-        player.setPitch(oldPitch);
+        client.interactionManager.interactEntity(client.player, wolf, hand);
     }
 
     private void scheduleNextAction() {
