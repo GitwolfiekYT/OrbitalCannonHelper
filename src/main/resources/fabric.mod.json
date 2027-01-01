@@ -4,12 +4,18 @@
   "version": "${version}",
   "name": "Orbital Cannon Helper",
   "description": "Client-side Dog Aura that tames and equips nearby wolves.",
-  "authors": ["wolfiekYT"],
+  "authors": [
+    "wolfiekYT"
+  ],
   "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "client": ["dev.wolfiekyt.och.client.OCHClient"],
-    "modmenu": ["dev.wolfiekyt.och.client.OCHModMenu"]
+    "client": [
+      "dev.wolfiekyt.och.client.OCHClient"
+    ],
+    "modmenu": [
+      "dev.wolfiekyt.och.client.OCHModMenu"
+    ]
   },
   "depends": {
     "fabricloader": ">=0.18.0",
@@ -19,5 +25,8 @@
   },
   "suggests": {
     "modmenu": "*"
-  }
+  },
+  "mixins": [
+    "och.client.mixins.json"
+  ]
 }
