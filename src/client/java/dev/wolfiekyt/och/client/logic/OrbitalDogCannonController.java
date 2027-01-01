@@ -153,17 +153,6 @@ public final class OrbitalDogCannonController {
         return false;
     }
 
-    private Hand findEmptyHand(MinecraftClient client) {
-        if (client.player.getOffHandStack().isEmpty()) return Hand.OFF_HAND;
-        for (int slot = 0; slot < 9; slot++) {
-            if (client.player.getInventory().getStack(slot).isEmpty()) {
-                client.player.getInventory().setSelectedSlot(slot);
-                return Hand.MAIN_HAND;
-            }
-        }
-        return null;
-    }
-
     private int randomBetween(int min, int max) {
         return ThreadLocalRandom.current().nextInt(min, max + 1);
     }
