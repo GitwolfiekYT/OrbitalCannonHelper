@@ -27,6 +27,7 @@ public final class OrbitalDogCannonController {
     private static final int TAME_RETRY_TICKS = 10;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
+    private final Set<UUID> tameConfirmed = new HashSet<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
@@ -38,6 +39,7 @@ public final class OrbitalDogCannonController {
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
         lastTameAttempt.clear();
+        tameConfirmed.clear();
         armorAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -68,6 +70,13 @@ public final class OrbitalDogCannonController {
                         && wolf.squaredDistanceTo(player) <= effectiveRadius * effectiveRadius);
 
         for (WolfEntity wolf : nearbyWolves) {
+            UUID wolfId = wolf.getUuid();
+
+            // A successful-tame status packet is authoritative even if the
+            // entity's tame flag has not arrived in metadata yet. Never send
+            // another bone interaction during that synchronization window.
+            if (!wolf.isTamed() && tameConfirmed.contains(wolfId)) continue;
+
             if (!wolf.isTamed()) {
                 if (!selectHotbarItem(client, Items.BONE)) continue;
                 Integer last = lastTameAttempt.get(wolf.getUuid());
@@ -85,7 +94,7 @@ public final class OrbitalDogCannonController {
             // Taming already makes the wolf sit in vanilla. Once tame is
             // confirmed, never use bones on it again. Equip armor exactly once,
             // then leave this wolf completely alone (especially do not toggle sit).
-            UUID wolfId = wolf.getUuid();
+            tameConfirmed.remove(wolfId);
             if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 if (rightClickWolf(client, wolf)) {
@@ -100,6 +109,16 @@ public final class OrbitalDogCannonController {
 
         // Prune stale entries so the retry cache stays small during long sessions.
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
+    }
+
+    /**
+     * Called by the tameable-entity status mixin when vanilla reports the
+     * successful-taming hearts status (7). This stops bone retries immediately,
+     * before a delayed tame-state metadata update can cause another click.
+     */
+    public void onWolfTameSuccess(WolfEntity wolf) {
+        tameConfirmed.add(wolf.getUuid());
+        lastTameAttempt.remove(wolf.getUuid());
     }
 
     /**
