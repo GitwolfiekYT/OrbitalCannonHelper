@@ -8,7 +8,6 @@ import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
-import net.minecraft.util.hit.EntityHitResult;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -123,8 +122,9 @@ public final class OrbitalDogCannonController {
         player.setPitch(targetPitch);
         player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
                 targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
-        client.interactionManager.interactEntityAtLocation(
-                player, wolf, new EntityHitResult(wolf, hitPos), hand);
+        // Use INTERACT (the same packet as an ordinary right-click), not
+        // INTERACT_AT: mobs such as wolves handle taming through interact().
+        client.interactionManager.interactEntity(player, wolf, hand);
 
         player.setYaw(oldYaw);
         player.setPitch(oldPitch);
