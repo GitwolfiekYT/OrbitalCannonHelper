@@ -3,7 +3,8 @@
   "package": "dev.wolfiekyt.och.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "MinecraftClientAccessor"
+    "MinecraftClientAccessor",
+    "TameableEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1
