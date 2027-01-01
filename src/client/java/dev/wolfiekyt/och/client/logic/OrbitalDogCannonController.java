@@ -5,31 +5,31 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
+import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
 import net.minecraft.text.Text;
 import net.minecraft.util.Hand;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Dog Aura: processes nearby wolves through normal client-side entity interactions.
  * It never spawns entities; it only works with wolves already around the player.
  */
 public final class OrbitalDogCannonController {
-    private static final int GLOBAL_ACTION_MIN_TICKS = 6;
-    private static final int GLOBAL_ACTION_MAX_TICKS = 9;
-    private static final int TAME_RETRY_MIN_TICKS = 24;
-    private static final int TAME_RETRY_MAX_TICKS = 32;
+    // Retry once per client tick (20 attempts/second) until server state confirms taming.
+    private static final int TAME_RETRY_TICKS = 1;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
-    private int nextActionTick;
 
     public boolean isEnabled() {
         return enabled;
@@ -39,7 +39,6 @@ public final class OrbitalDogCannonController {
         enabled = !enabled;
         lastTameAttempt.clear();
         armorAttempted.clear();
-        nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -52,7 +51,6 @@ public final class OrbitalDogCannonController {
                 || client.interactionManager == null || client.currentScreen != null) return;
 
         tick++;
-        if (tick < nextActionTick) return;
 
         double radius = Math.max(2, Math.min(12, OCHConfig.auraRadius));
         var player = client.player;
@@ -73,11 +71,10 @@ public final class OrbitalDogCannonController {
             if (!wolf.isTamed()) {
                 if (!selectHotbarItem(client, Items.BONE)) continue;
                 Integer last = lastTameAttempt.get(wolf.getUuid());
-                if (last != null && tick - last < TAME_RETRY_MIN_TICKS) continue;
+                if (last != null && tick - last < TAME_RETRY_TICKS) continue;
 
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 lastTameAttempt.put(wolf.getUuid(), tick);
-                scheduleNextAction();
                 return;
             }
 
@@ -92,7 +89,6 @@ public final class OrbitalDogCannonController {
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 armorAttempted.add(wolfId);
-                scheduleNextAction();
                 return;
             }
             if (wolf.isWearingBodyArmor()) {
@@ -105,16 +101,33 @@ public final class OrbitalDogCannonController {
     }
 
     /**
-     * Uses the exact vanilla entity interaction entry point used by a player's
-     * normal right-click. No synthetic look packet, forced hit position, or
-     * manual swing: interactEntity sends the actual entity interaction packet.
+     * Aim the server-side player rotation at the wolf, then use the vanilla
+     * hit-position entity interaction. Packet order matters on multiplayer
+     * servers: the look update is queued immediately before the interaction.
+     * The local camera is restored synchronously, so the player never sees a turn.
      */
     private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
-        client.interactionManager.interactEntity(client.player, wolf, hand);
-    }
+        var player = client.player;
+        float oldYaw = player.getYaw();
+        float oldPitch = player.getPitch();
 
-    private void scheduleNextAction() {
-        nextActionTick = tick + randomBetween(GLOBAL_ACTION_MIN_TICKS, GLOBAL_ACTION_MAX_TICKS);
+        Vec3d hitPos = wolf.getBoundingBox().getCenter();
+        Vec3d direction = hitPos.subtract(player.getEyePos());
+        float targetYaw = (float) (MathHelper.atan2(direction.z, direction.x)
+                * (180.0 / Math.PI)) - 90.0F;
+        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+        float targetPitch = (float) -(MathHelper.atan2(direction.y, horizontalLength)
+                * (180.0 / Math.PI));
+
+        player.setYaw(targetYaw);
+        player.setPitch(targetPitch);
+        player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
+                targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
+        client.interactionManager.interactEntityAtLocation(
+                player, wolf, new EntityHitResult(wolf, hitPos), hand);
+
+        player.setYaw(oldYaw);
+        player.setPitch(oldPitch);
     }
 
     private boolean selectHotbarItem(MinecraftClient client, Item item) {
