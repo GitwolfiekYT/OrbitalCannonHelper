@@ -103,8 +103,6 @@ public final class OrbitalDogCannonController {
 
         // Prune stale entries so the retry cache stays small during long sessions.
         lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
-        armorAttempted.removeIf(uuid -> client.world.getEntityById(0) == null
-                && nearbyWolves.stream().noneMatch(wolf -> wolf.getUuid().equals(uuid)));
     }
 
     /**
