@@ -13,9 +13,7 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -30,7 +28,6 @@ public final class OrbitalDogCannonController {
     private static final int TAME_RETRY_MAX_TICKS = 32;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
-    private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
     private int tick;
     private int nextActionTick;
@@ -42,7 +39,6 @@ public final class OrbitalDogCannonController {
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
         lastTameAttempt.clear();
-        armorAttempted.clear();
         nextActionTick = 0;
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
@@ -92,9 +88,9 @@ public final class OrbitalDogCannonController {
             // confirmed, never use bones on it again. Equip armor exactly once,
             // then leave this wolf completely alone (especially do not toggle sit).
             if (!wolf.isWearingBodyArmor()
-                    && !armorAttempted.contains(wolf.getUuid())
                     && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                armorAttempted.add(wolf.getUuid());
+                // Retry only while the server has not synchronized equipped armor.
+                // As soon as armor is visible on the wolf, this branch stops forever.
                 rightClickWolf(client, wolf, Hand.MAIN_HAND);
                 scheduleNextAction();
                 return;
