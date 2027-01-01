@@ -63,6 +63,10 @@ public final class OrbitalDogCannonController {
                         && wolf.squaredDistanceTo(player) <= effectiveRadius * effectiveRadius);
 
         for (WolfEntity wolf : nearbyWolves) {
+            // Dog Aura only acts on the wolf the player is already looking at.
+            if (!(client.crosshairTarget instanceof EntityHitResult hit)
+                    || hit.getEntity() != wolf) continue;
+
             UUID wolfId = wolf.getUuid();
 
             // A successful-tame status packet is authoritative before tame metadata arrives.
