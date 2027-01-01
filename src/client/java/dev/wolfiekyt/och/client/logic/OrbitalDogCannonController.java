@@ -5,11 +5,10 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.passive.WolfEntity;
 import net.minecraft.item.Item;
 import net.minecraft.item.Items;
-import net.minecraft.network.packet.c2s.play.PlayerMoveC2SPacket;
+import dev.wolfiekyt.och.mixin.MinecraftClientAccessor;
 import net.minecraft.text.Text;
-import net.minecraft.util.Hand;
-import net.minecraft.util.math.MathHelper;
-import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.hit.EntityHitResult;
+import net.minecraft.util.hit.HitResult;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -72,7 +71,7 @@ public final class OrbitalDogCannonController {
                 Integer last = lastTameAttempt.get(wolf.getUuid());
                 if (last != null && tick - last < TAME_RETRY_TICKS) continue;
 
-                rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                rightClickWolf(client, wolf);
                 lastTameAttempt.put(wolf.getUuid(), tick);
                 return;
             }
@@ -100,34 +99,22 @@ public final class OrbitalDogCannonController {
     }
 
     /**
-     * Aim the server-side player rotation at the wolf, then use the vanilla
-     * hit-position entity interaction. Packet order matters on multiplayer
-     * servers: the look update is queued immediately before the interaction.
-     * The local camera is restored synchronously, so the player never sees a turn.
+     * Run Minecraft's own right-click handler against the selected wolf.
+     * The handler reads the player's real held stack, applies vanilla item-use
+     * rules/cooldowns, performs the normal entity interaction sequence, and
+     * sends the packets through the normal interaction manager.
+     *
+     * Only the temporary hit result is redirected; player rotation and camera
+     * are never changed.
      */
-    private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
-        var player = client.player;
-        float oldYaw = player.getYaw();
-        float oldPitch = player.getPitch();
-
-        Vec3d hitPos = wolf.getBoundingBox().getCenter();
-        Vec3d direction = hitPos.subtract(player.getEyePos());
-        float targetYaw = (float) (MathHelper.atan2(direction.z, direction.x)
-                * (180.0 / Math.PI)) - 90.0F;
-        double horizontalLength = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
-        float targetPitch = (float) -(MathHelper.atan2(direction.y, horizontalLength)
-                * (180.0 / Math.PI));
-
-        player.setYaw(targetYaw);
-        player.setPitch(targetPitch);
-        player.networkHandler.sendPacket(new PlayerMoveC2SPacket.LookAndOnGround(
-                targetYaw, targetPitch, player.isOnGround(), player.horizontalCollision));
-        // Use INTERACT (the same packet as an ordinary right-click), not
-        // INTERACT_AT: mobs such as wolves handle taming through interact().
-        client.interactionManager.interactEntity(player, wolf, hand);
-
-        player.setYaw(oldYaw);
-        player.setPitch(oldPitch);
+    private void rightClickWolf(MinecraftClient client, WolfEntity wolf) {
+        HitResult previousTarget = client.crosshairTarget;
+        try {
+            client.crosshairTarget = new EntityHitResult(wolf, wolf.getBoundingBox().getCenter());
+            ((MinecraftClientAccessor) client).och$invokeDoItemUse();
+        } finally {
+            client.crosshairTarget = previousTarget;
+        }
     }
 
     private boolean selectHotbarItem(MinecraftClient client, Item item) {
