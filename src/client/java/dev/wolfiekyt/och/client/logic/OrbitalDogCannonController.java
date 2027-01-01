@@ -21,8 +21,10 @@ import java.util.UUID;
  * It never spawns entities; it only works with wolves already around the player.
  */
 public final class OrbitalDogCannonController {
-    // Retry once per client tick (20 attempts/second) until server state confirms taming.
-    private static final int TAME_RETRY_TICKS = 1;
+    // Give the server time to synchronize a successful tame before another bone
+    // interaction can reach the now-tamed wolf and toggle its sitting state.
+    // Failed attempts are retried twice per second.
+    private static final int TAME_RETRY_TICKS = 10;
 
     private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
