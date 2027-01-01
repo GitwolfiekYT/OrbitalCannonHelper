@@ -15,18 +15,19 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Uses the same normal entity interaction for bones and wolf armor.
- * Taming success is determined only by the wolf's synchronized vanilla
- * tame/owner data, exactly as it is in an integrated singleplayer world.
+ * Dog Aura: processes nearby wolves through normal client-side entity interactions.
+ * It never spawns entities; it only works with wolves already around the player.
  */
 public final class OrbitalDogCannonController {
-    private static final int TAME_RETRY_TICKS = 20;
-
-    private final Map<UUID, Integer> tameAttempts = new HashMap<>();
+    // Retry bone interactions every client tick until the server tames the wolf.
+    private static final int TAME_RETRY_MIN_TICKS = 1;
+    // Each preparation action is sent at most once per wolf per aura session.
+    // This prevents stale client state from turning one right-click into an
+    // endless sit/stand toggle. Other wolves continue to be processed.
+    private final Map<UUID, Integer> lastTameAttempt = new HashMap<>();
     private final Set<UUID> armorAttempted = new HashSet<>();
     private boolean enabled;
-    private int clientTick;
-    private int scanOffset;
+    private int tick;
 
     public boolean isEnabled() {
         return enabled;
@@ -34,11 +35,8 @@ public final class OrbitalDogCannonController {
 
     public void toggle(MinecraftClient client) {
         enabled = !enabled;
-        if (!enabled) {
-            tameAttempts.clear();
-            armorAttempted.clear();
-            scanOffset = 0;
-        }
+        lastTameAttempt.clear();
+        armorAttempted.clear();
         if (client.player != null) {
             client.player.sendMessage(Text.literal(enabled
                     ? "§a[Dog Aura] Enabled. Nearby wolves will be prepared."
@@ -50,66 +48,62 @@ public final class OrbitalDogCannonController {
         if (!enabled || client.player == null || client.world == null
                 || client.interactionManager == null || client.currentScreen != null) return;
 
-        clientTick++;
-        var player = client.player;
+        tick++;
         double radius = Math.max(2, Math.min(12, OCHConfig.auraRadius));
+        var player = client.player;
+
+        // The configured aura radius is a scan radius, not interaction reach.
+        // Vanilla entity interaction reach: 3 blocks in Survival/Adventure,
+        // 5 blocks in Creative.
         double reach = player.isCreative() ? 5.0 : 3.0;
         double effectiveRadius = Math.min(radius, reach);
-
-        var wolves = client.world.getEntitiesByClass(WolfEntity.class,
+        var nearbyWolves = client.world.getEntitiesByClass(WolfEntity.class,
                 player.getBoundingBox().expand(effectiveRadius),
                 wolf -> wolf.isAlive()
                         && wolf.squaredDistanceTo(player) <= effectiveRadius * effectiveRadius);
 
-        if (wolves.isEmpty()) return;
-
-        int size = wolves.size();
-        int start = Math.floorMod(scanOffset, size);
-
-        for (int step = 0; step < size; step++) {
-            int index = (start + step) % size;
-            WolfEntity wolf = wolves.get(index);
-            UUID id = wolf.getUuid();
-
-            // The server's synchronized vanilla entity data is the source of
-            // truth. Until it says tamed, use the same normal right-click as
-            // armor, with a retry interval to avoid duplicate clicks in flight.
+        for (WolfEntity wolf : nearbyWolves) {
             if (!wolf.isTamed()) {
-                Integer lastAttempt = tameAttempts.get(id);
-                if (lastAttempt != null && clientTick - lastAttempt < TAME_RETRY_TICKS) continue;
                 if (!selectHotbarItem(client, Items.BONE)) continue;
+                Integer last = lastTameAttempt.get(wolf.getUuid());
+                if (last != null && tick - last < TAME_RETRY_MIN_TICKS) continue;
 
-                rightClickWolf(client, wolf);
-                tameAttempts.put(id, clientTick);
-                scanOffset = (index + 1) % size;
+                rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                lastTameAttempt.put(wolf.getUuid(), tick);
                 return;
             }
 
-            tameAttempts.remove(id);
+            // Never alter another player's tamed wolves.
             if (!wolf.isOwner(player)) continue;
 
-            if (wolf.isWearingBodyArmor()) {
-                armorAttempted.add(id);
+            UUID wolfId = wolf.getUuid();
+
+            // Armor is applied with the same vanilla entity right-click as taming.
+            if (!wolf.isWearingBodyArmor() && !armorAttempted.contains(wolfId)
+                    && selectHotbarItem(client, Items.WOLF_ARMOR)) {
+                rightClickWolf(client, wolf, Hand.MAIN_HAND);
+                armorAttempted.add(wolfId);
                 continue;
             }
 
-            if (!armorAttempted.contains(id) && selectHotbarItem(client, Items.WOLF_ARMOR)) {
-                rightClickWolf(client, wolf);
-                armorAttempted.add(id);
-                scanOffset = (index + 1) % size;
-                return;
+            if (wolf.isWearingBodyArmor()) {
+                armorAttempted.add(wolfId);
             }
         }
 
-        scanOffset = (start + 1) % size;
+        // Prune stale entries so the retry cache stays small during long sessions.
+        lastTameAttempt.entrySet().removeIf(entry -> tick - entry.getValue() > 20 * 60);
+        armorAttempted.removeIf(id -> client.world.getEntitiesByClass(WolfEntity.class,
+                player.getBoundingBox().expand(radius * 2), wolf -> wolf.getUuid().equals(id)).isEmpty());
     }
 
     /**
-     * Both taming and armor use precisely the same vanilla entity right-click.
-     * Only the selected hotbar item differs.
+     * Sends the same direct entity-interaction action used by a normal player
+     * right-click. This helper is used only for taming and equipping armor;
+     * the aura never right-clicks a tamed wolf with an empty hand.
      */
-    private void rightClickWolf(MinecraftClient client, WolfEntity wolf) {
-        client.interactionManager.interactEntity(client.player, wolf, Hand.MAIN_HAND);
+    private void rightClickWolf(MinecraftClient client, WolfEntity wolf, Hand hand) {
+        client.interactionManager.interactEntity(client.player, wolf, hand);
     }
 
     private boolean selectHotbarItem(MinecraftClient client, Item item) {
